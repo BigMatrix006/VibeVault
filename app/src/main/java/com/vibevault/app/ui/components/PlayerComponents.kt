@@ -85,6 +85,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -162,10 +166,14 @@ fun YouTubePlayerOverlay(
             )
             enableAutomaticInitialization = false
             lifecycleOwner.lifecycle.addObserver(this)
+            // controls(0): VibeVault draws its own native controls over the full-screen video, so
+            // YouTube's duplicate HTML title bar, center button and scrubber must not render.
+            // Origin stays the 13.1.0 app-package origin (Error 153 fix) because no origin() is forced.
             val options = IFramePlayerOptions.Builder(context)
-                .controls(1)
+                .controls(0)
                 .rel(0)
                 .ivLoadPolicy(3)
+                .ccLoadPolicy(0)
                 .build()
             initialize(youtubeBridge.listener, true, options)
         }
@@ -1129,9 +1137,24 @@ private fun FullScreenVideoOverlay(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Slim edge reveal strips: only present while controls are hidden; they sit over the very
-        // top/bottom screen edges, away from the centered video picture and YouTube's own controls.
-        if (!controlsVisible) {
+        // Tap anywhere on the video toggles VibeVault's controls in immersive full-screen (YouTube's
+        // own HTML controls are disabled with controls(0), so this layer never steals a YouTube control).
+        if (immersive) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        controlsVisible = !controlsVisible
+                        interactionTick++
+                    }
+            )
+        }
+
+        // Slim edge reveal strips: fallback reveal while controls are hidden outside immersive mode.
+        if (!controlsVisible && !immersive) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -1197,8 +1220,9 @@ private fun FullScreenVideoOverlay(
                                 listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent)
                             )
                         )
-                        .safeDrawingPadding()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                        .statusBarsPadding()
+                        .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (immersive) {
@@ -1298,7 +1322,7 @@ private fun FullScreenVideoOverlay(
                     }
                 }
 
-                // Bottom gradient bar
+                // Bottom gradient bar: time + seek bar, balanced transport row, secondary pill row.
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -1308,9 +1332,23 @@ private fun FullScreenVideoOverlay(
                                 listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f))
                             )
                         )
-                        .safeDrawingPadding()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                        .navigationBarsPadding()
+                        .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp)
                 ) {
+                    val displayedPos = if (isDraggingSlider) {
+                        (dragFraction * durationMs).toLong()
+                    } else {
+                        playbackState.positionMs
+                    }
+                    Text(
+                        text = formatDurationMs(displayedPos) + " / " + formatDurationMs(playbackState.durationMs),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(start = 4.dp)
+                    )
                     Slider(
                         value = sliderValue,
                         onValueChange = {
@@ -1330,32 +1368,21 @@ private fun FullScreenVideoOverlay(
                             inactiveTrackColor = Color.White.copy(alpha = 0.25f)
                         )
                     )
+                    // Balanced transport row: Shuffle, Previous, Play/Pause, Next, Repeat.
                     Row(
                         modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val displayedPos = if (isDraggingSlider) {
-                            (dragFraction * durationMs).toLong()
-                        } else {
-                            playbackState.positionMs
-                        }
-                        Text(
-                            text = formatDurationMs(displayedPos) + " / " + formatDurationMs(playbackState.durationMs),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White.copy(alpha = 0.85f),
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (!immersive) {
-                            IconButton(onClick = {
-                                bumpInteraction()
-                                onToggleShuffle()
-                            }) {
-                                Icon(
-                                    imageVector = Icons.Default.Shuffle,
-                                    contentDescription = "Shuffle",
-                                    tint = if (shuffleEnabled) VibeColors.EmeraldGlow else Color.White.copy(alpha = 0.8f)
-                                )
-                            }
+                        IconButton(onClick = {
+                            bumpInteraction()
+                            onToggleShuffle()
+                        }) {
+                            Icon(
+                                imageVector = Icons.Default.Shuffle,
+                                contentDescription = "Shuffle",
+                                tint = if (shuffleEnabled) VibeColors.EmeraldGlow else Color.White.copy(alpha = 0.8f)
+                            )
                         }
                         IconButton(onClick = {
                             bumpInteraction()
@@ -1365,7 +1392,7 @@ private fun FullScreenVideoOverlay(
                                 imageVector = Icons.Default.SkipPrevious,
                                 contentDescription = "Previous",
                                 tint = Color.White,
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier.size(32.dp)
                             )
                         }
                         Surface(
@@ -1378,21 +1405,21 @@ private fun FullScreenVideoOverlay(
                             color = Color.White,
                             modifier = Modifier
                                 .padding(horizontal = 8.dp)
-                                .size(52.dp)
+                                .size(60.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 if (playbackState.isBuffering) {
                                     CircularProgressIndicator(
                                         color = Color.Black,
                                         strokeWidth = 2.5.dp,
-                                        modifier = Modifier.size(22.dp)
+                                        modifier = Modifier.size(24.dp)
                                     )
                                 } else {
                                     Icon(
                                         imageVector = if (playbackState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                         contentDescription = "Play/Pause",
                                         tint = Color.Black,
-                                        modifier = Modifier.size(30.dp)
+                                        modifier = Modifier.size(34.dp)
                                     )
                                 }
                             }
@@ -1405,52 +1432,88 @@ private fun FullScreenVideoOverlay(
                                 imageVector = Icons.Default.SkipNext,
                                 contentDescription = "Next",
                                 tint = Color.White,
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier.size(32.dp)
                             )
                         }
-                        if (!immersive) {
-                            IconButton(onClick = {
+                        IconButton(onClick = {
+                            bumpInteraction()
+                            onCycleRepeat()
+                        }) {
+                            Icon(
+                                imageVector = if (repeatMode == RepeatMode.ONE) {
+                                    Icons.Default.RepeatOne
+                                } else {
+                                    Icons.Default.Repeat
+                                },
+                                contentDescription = "Repeat",
+                                tint = if (repeatMode != RepeatMode.OFF) {
+                                    VibeColors.EmeraldGlow
+                                } else {
+                                    Color.White.copy(alpha = 0.8f)
+                                }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    // Secondary pill row: Save to Vault (left) and Up Next (right), never wrapping.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            onClick = {
                                 bumpInteraction()
-                                onCycleRepeat()
-                            }) {
+                                onSaveToVault()
+                            },
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color.White.copy(alpha = 0.16f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 Icon(
-                                    imageVector = if (repeatMode == RepeatMode.ONE) {
-                                        Icons.Default.RepeatOne
-                                    } else {
-                                        Icons.Default.Repeat
-                                    },
-                                    contentDescription = "Repeat",
-                                    tint = if (repeatMode != RepeatMode.OFF) {
-                                        VibeColors.EmeraldGlow
-                                    } else {
-                                        Color.White.copy(alpha = 0.8f)
-                                    }
+                                    imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                                    contentDescription = "Save to Vault",
+                                    tint = VibeColors.EmeraldGlow,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Save to Vault",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
-                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                            Surface(
-                                onClick = onOpenQueue,
-                                shape = RoundedCornerShape(20.dp),
-                                color = Color.White.copy(alpha = 0.16f)
+                        Surface(
+                            onClick = onOpenQueue,
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color.White.copy(alpha = 0.16f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                                        contentDescription = "Up Next",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = "Up Next",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = Color.White
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                                    contentDescription = "Up Next",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Up Next",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
                     }

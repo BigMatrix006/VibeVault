@@ -179,4 +179,59 @@ class FullScreenVideoModeTest {
     fun trackModel_isYouTubeOnly() {
         assertSame(TrackSource.YOUTUBE, track(1).source)
     }
+
+    // ---------- Device screenshot fixes ----------
+
+    @Test
+    fun youTubeHtmlControls_areDisabledSoTheyNeverDuplicateVibeVaultControls() {
+        val s = playerSrc
+        val options = s.substringAfter("IFramePlayerOptions.Builder(context)").substringBefore(".build()")
+        assertTrue(options.contains(".controls(0)"))
+        assertFalse(s.contains(".controls(1)"))
+        assertTrue(options.contains(".ivLoadPolicy(3)"))
+        assertTrue(options.contains(".rel(0)"))
+        assertTrue(options.contains(".ccLoadPolicy(0)"))
+        assertTrue(s.contains("enableAutomaticInitialization = false"))
+        assertFalse(s.contains("""origin("https://www.youtube.com")"""))
+    }
+
+    @Test
+    fun immersiveFullScreen_tapAnywhereTogglesControls() {
+        val overlay = playerSrc.substringAfter("private fun FullScreenVideoOverlay(")
+        assertTrue(overlay.contains("if (immersive) {"))
+        assertTrue(overlay.contains("controlsVisible = !controlsVisible"))
+    }
+
+    @Test
+    fun overlayBars_respectSystemBarInsetsWithoutDoubling() {
+        val overlay = playerSrc.substringAfter("private fun FullScreenVideoOverlay(")
+        assertTrue(overlay.contains(".statusBarsPadding()"))
+        assertTrue(overlay.contains(".navigationBarsPadding()"))
+        assertTrue(overlay.contains("top = 8.dp"))
+        assertTrue(overlay.contains("bottom = 12.dp"))
+        val topBar = overlay.substringAfter("// Top gradient bar").substringBefore("IconButton(")
+        val bottomBar = overlay.substringAfter("// Bottom gradient bar").substringBefore("Slider(")
+        for (bar in listOf(topBar, bottomBar)) {
+            assertFalse(
+                "safeDrawingPadding already includes system bars; combining it with status/navigation padding doubles insets",
+                bar.contains(".safeDrawingPadding()")
+            )
+        }
+        assertTrue(topBar.contains(".statusBarsPadding()"))
+        assertTrue(bottomBar.contains(".navigationBarsPadding()"))
+    }
+
+    @Test
+    fun bottomBar_secondaryPillRowKeepsUpNextAndSaveToVaultSingleLine() {
+        val overlay = playerSrc.substringAfter("private fun FullScreenVideoOverlay(")
+        assertTrue(overlay.contains("Secondary pill row"))
+        assertTrue(Regex("""text = "Up Next",[\s\S]*?maxLines = 1,[\s\S]*?softWrap = false""").containsMatchIn(overlay))
+        assertTrue(Regex("""text = "Save to Vault",[\s\S]*?maxLines = 1,[\s\S]*?softWrap = false""").containsMatchIn(overlay))
+        val transport = overlay.substringAfter("Balanced transport row").substringBefore("Secondary pill row")
+        for (needle in listOf("onToggleShuffle()", "onSkipPrevious()", "onTogglePlayPause()", "onSkipNext()", "onCycleRepeat()")) {
+            assertTrue(transport.contains(needle))
+        }
+        assertFalse(transport.contains("onOpenQueue"))
+    }
+
 }
