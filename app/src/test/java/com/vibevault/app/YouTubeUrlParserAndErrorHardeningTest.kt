@@ -148,7 +148,7 @@ class YouTubeUrlParserAndErrorHardeningTest {
 
     @Test
     fun errors_messagesAreFriendlyAndNeverLeakKeysOrBodies() {
-        val leaky = "{\"error\":{\"message\":\"API key AIzaSyFAKEFAKEFAKEFAKEFAKEFAKE not valid\"}}"
+        val leaky = "{\"error\":{\"message\":\"API key PLACEHOLDER_SECRET_VALUE not valid\"}}"
         for (code in listOf(400, 403, 404, 429, 500, 503)) {
             val msg = YouTubeDataApiClient.httpErrorMessage(code, leaky)
             assertTrue("message should name HTTP $code: $msg", msg.contains("HTTP $code"))
