@@ -3,6 +3,7 @@ package com.vibevault.app.core.playback
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.AbstractYouTubePlayerListener
+import com.vibevault.app.core.model.VideoQuality
 
 /**
  * Play Store-compliant bridge to the official visible YouTube IFrame Player API
@@ -16,7 +17,8 @@ class YouTubePlayerBridge(
     private val onProgressChanged: (positionMs: Long, durationMs: Long) -> Unit,
     private val onTrackEnded: () -> Unit,
     private val onError: (String) -> Unit,
-    private val onErrorWithCode: ((PlayerConstants.PlayerError, String) -> Unit)? = null
+    private val onErrorWithCode: ((PlayerConstants.PlayerError, String) -> Unit)? = null,
+    private val onQualityChanged: ((VideoQuality) -> Unit)? = null
 ) {
     private var player: YouTubePlayer? = null
     private var pendingVideoId: String? = null
@@ -24,6 +26,9 @@ class YouTubePlayerBridge(
     private var currentVideoId: String? = null
     private var lastDurationMs: Long = 0L
     private var desiredPlaybackRate: PlayerConstants.PlaybackRate = PlayerConstants.PlaybackRate.RATE_1
+    private var desiredQuality: VideoQuality = VideoQuality.AUTO
+    private var qualityHintExecutor: ((String) -> Unit)? = null
+    private var lastAppliedQualityHint: VideoQuality? = null
 
     val isReady: Boolean
         get() = player != null
@@ -34,6 +39,7 @@ class YouTubePlayerBridge(
             if (desiredPlaybackRate != PlayerConstants.PlaybackRate.RATE_1) {
                 youTubePlayer.setPlaybackRate(desiredPlaybackRate)
             }
+            reapplyPreferredQuality()
             pendingVideoId?.let { vid ->
                 val startSec = pendingStartSeconds
                 pendingVideoId = null
@@ -72,6 +78,13 @@ class YouTubePlayerBridge(
             lastDurationMs = (duration * 1000f).toLong()
         }
 
+        override fun onPlaybackQualityChange(
+            youTubePlayer: YouTubePlayer,
+            playbackQuality: PlayerConstants.PlaybackQuality
+        ) {
+            onQualityChanged?.invoke(videoQualityFor(playbackQuality))
+        }
+
         override fun onError(youTubePlayer: YouTubePlayer, error: PlayerConstants.PlayerError) {
             val friendly = when (error) {
                 PlayerConstants.PlayerError.VIDEO_NOT_PLAYABLE_IN_EMBEDDED_PLAYER ->
@@ -105,6 +118,7 @@ class YouTubePlayerBridge(
             if (desiredPlaybackRate != PlayerConstants.PlaybackRate.RATE_1) {
                 p.setPlaybackRate(desiredPlaybackRate)
             }
+            reapplyPreferredQuality()
         } else {
             pendingVideoId = videoId
             pendingStartSeconds = startSeconds
@@ -115,6 +129,44 @@ class YouTubePlayerBridge(
         val rate = playbackRateForSpeed(speed)
         desiredPlaybackRate = rate
         player?.setPlaybackRate(rate)
+    }
+
+    /**
+     * Registers (or clears, with null) the channel that runs official YouTube IFrame JavaScript in
+     * the visible player's WebView. android-youtube-player 13.1.0 exposes no quality setter on
+     * [YouTubePlayer], so the UI host supplies an evaluateJavascript channel. When attached, the
+     * stored preference is applied immediately.
+     */
+    fun setQualityHintExecutor(executor: ((String) -> Unit)?) {
+        qualityHintExecutor = executor
+        lastAppliedQualityHint = null
+        if (executor != null) {
+            applyPreferredQualityHint()
+        }
+    }
+
+    /**
+     * Stores the user's preferred quality and sends it to YouTube as an official IFrame API hint
+     * (player.setPlaybackQualityRange / player.setPlaybackQuality). YouTube treats quality as a
+     * suggestion and may keep adapting to the connection; [onQualityChanged] reports what it
+     * actually streams.
+     */
+    fun setPreferredQuality(quality: VideoQuality) {
+        desiredQuality = quality
+        applyPreferredQualityHint()
+    }
+
+    private fun reapplyPreferredQuality() {
+        if (desiredQuality != VideoQuality.AUTO || lastAppliedQualityHint != null) {
+            applyPreferredQualityHint()
+        }
+    }
+
+    private fun applyPreferredQualityHint() {
+        val executor = qualityHintExecutor ?: return
+        if (player == null) return
+        executor(qualityHintScript(desiredQuality))
+        lastAppliedQualityHint = desiredQuality
     }
 
     fun play() {
@@ -149,6 +201,39 @@ class YouTubePlayerBridge(
             speed <= 1.125f -> PlayerConstants.PlaybackRate.RATE_1
             speed <= 1.375f -> PlayerConstants.PlaybackRate.RATE_1_25
             else -> PlayerConstants.PlaybackRate.RATE_1_5
+        }
+
+        /** Maps the library's reported PlaybackQuality to VibeVault's [VideoQuality]. */
+        fun videoQualityFor(quality: PlayerConstants.PlaybackQuality): VideoQuality = when (quality) {
+            PlayerConstants.PlaybackQuality.HIGH_RES -> VideoQuality.HIGH_RES
+            PlayerConstants.PlaybackQuality.HD1080 -> VideoQuality.HD1080
+            PlayerConstants.PlaybackQuality.HD720 -> VideoQuality.HD720
+            PlayerConstants.PlaybackQuality.LARGE -> VideoQuality.LARGE_480
+            PlayerConstants.PlaybackQuality.MEDIUM -> VideoQuality.MEDIUM_360
+            PlayerConstants.PlaybackQuality.SMALL -> VideoQuality.SMALL_240
+            PlayerConstants.PlaybackQuality.DEFAULT,
+            PlayerConstants.PlaybackQuality.UNKNOWN -> VideoQuality.AUTO
+        }
+
+        /**
+         * Official YouTube IFrame Player API quality hint for the global player object created by
+         * android-youtube-player's bundled page. Evaluates to "applied" or "unavailable".
+         */
+        fun qualityHintScript(quality: VideoQuality): String {
+            val q = quality.iframeQuality
+            val call = if (quality == VideoQuality.AUTO) {
+                "if (typeof player.setPlaybackQualityRange === 'function') { player.setPlaybackQualityRange('default'); }\n" +
+                    "if (typeof player.setPlaybackQuality === 'function') { player.setPlaybackQuality('default'); }"
+            } else {
+                "if (typeof player.setPlaybackQualityRange === 'function') { player.setPlaybackQualityRange('" + q + "', '" + q + "'); }\n" +
+                    "if (typeof player.setPlaybackQuality === 'function') { player.setPlaybackQuality('" + q + "'); }"
+            }
+            return "(function(){try{" +
+                "if(typeof player==='undefined'||!player){return 'unavailable';}" +
+                call +
+                "return 'applied';" +
+                "}catch(e){return 'unavailable';}" +
+                "})();"
         }
 
         fun isTransientError(error: PlayerConstants.PlayerError): Boolean = when (error) {

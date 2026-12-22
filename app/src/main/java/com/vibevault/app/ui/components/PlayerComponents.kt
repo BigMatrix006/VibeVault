@@ -25,7 +25,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.vibevault.app.core.playback.PlayerDisplayMode
 import android.net.Uri
+import android.view.View
 import android.view.ViewGroup
+import android.webkit.WebView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -73,6 +75,11 @@ import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.FitScreen
+import androidx.compose.material.icons.filled.CropFree
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -117,6 +124,7 @@ import com.vibevault.app.core.model.PlaybackState
 import com.vibevault.app.core.model.RepeatMode
 import com.vibevault.app.core.model.Track
 import com.vibevault.app.core.model.TrackSource
+import com.vibevault.app.core.model.VideoQuality
 import com.vibevault.app.core.playback.YouTubePlayerBridge
 import com.vibevault.app.ui.theme.VibeBrushes
 import com.vibevault.app.ui.theme.VibeColors
@@ -153,6 +161,8 @@ fun YouTubePlayerOverlay(
     onOpenQueue: () -> Unit,
     onAddToPlaylist: (Track) -> Unit,
     onOpenSpeedAndSleepTimer: () -> Unit = {},
+    onOpenVideoQuality: () -> Unit = {},
+    landscapeRequestTick: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val track = playbackState.currentTrack ?: return
@@ -186,6 +196,20 @@ fun YouTubePlayerOverlay(
         }
     }
 
+    // Video quality hint channel: android-youtube-player 13.1.0 has no quality setter on its
+    // YouTubePlayer interface, but its WebViewYouTubePlayer is a WebView hosting the official IFrame
+    // page (global JS `player`). Locate that WebView through the public view hierarchy (no reflection)
+    // and run YouTube's official setPlaybackQualityRange / setPlaybackQuality calls on the main thread.
+    DisposableEffect(ytPlayerView, youtubeBridge) {
+        youtubeBridge.setQualityHintExecutor { script ->
+            val webView = findYouTubeIFrameWebView(ytPlayerView)
+            webView?.post { webView.evaluateJavascript(script, null) }
+        }
+        onDispose {
+            youtubeBridge.setQualityHintExecutor(null)
+        }
+    }
+
     DisposableEffect(ytPlayerView, lifecycleOwner) {
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(ytPlayerView)
@@ -198,6 +222,15 @@ fun YouTubePlayerOverlay(
     var landscapeRequested by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(isExpanded) {
         if (!isExpanded) landscapeRequested = false
+    }
+    // Full Screen action from the Video Quality sheet asks for landscape side-playing explicitly,
+    // the same explicit lock as the rotate button (released when leaving the expanded player).
+    var handledLandscapeRequestTick by rememberSaveable { mutableIntStateOf(landscapeRequestTick) }
+    LaunchedEffect(landscapeRequestTick) {
+        if (landscapeRequestTick != handledLandscapeRequestTick) {
+            handledLandscapeRequestTick = landscapeRequestTick
+            landscapeRequested = true
+        }
     }
     FullScreenVideoWindowEffect(
         active = isFullScreenVideo,
@@ -235,6 +268,21 @@ fun YouTubePlayerOverlay(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val rootWidth = maxWidth
         val rootHeight = maxHeight
+
+        // Landscape Edge-to-Edge Fill: on wide landscape screens (e.g. 20:9) the official 16:9 YouTube
+        // player pillarboxes the music video with black side bars. Fill mode (default ON in landscape)
+        // uniformly scales the player so the video covers the full width with zero distortion; Fit keeps
+        // the original 16:9 framing. Portrait always stays at scale 1.
+        val isLandscape = maxWidth > maxHeight
+        var landscapeFillScreen by rememberSaveable { mutableStateOf(true) }
+        val screenAspect = maxWidth.value / maxHeight.value.coerceAtLeast(1f)
+        val fillScale = if (
+            isExpanded && isLandscape && landscapeFillScreen && screenAspect > (VIDEO_ASPECT_16_9 + 0.01f)
+        ) {
+            (screenAspect / VIDEO_ASPECT_16_9).coerceAtMost(MAX_LANDSCAPE_FILL_SCALE)
+        } else {
+            1f
+        }
         val bounds = playerContainerBounds(
             mode = displayMode,
             rootWidth = rootWidth,
@@ -298,11 +346,17 @@ fun YouTubePlayerOverlay(
                 .offset(x = containerX, y = containerY)
                 .size(width = containerWidth, height = containerHeight)
                 .clip(RoundedCornerShape(containerCorner))
+                .clipToBounds()
                 .background(Color.Black)
         ) {
             AndroidView(
                 factory = { ytPlayerView },
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = fillScale
+                        scaleY = fillScale
+                    }
             )
         }
 
@@ -335,7 +389,14 @@ fun YouTubePlayerOverlay(
                 onOpenSpeedAndSleepTimer = {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onOpenSpeedAndSleepTimer()
-                }
+                },
+                onOpenVideoQuality = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onOpenVideoQuality()
+                },
+                landscapeFillAvailable = isLandscape && screenAspect > (VIDEO_ASPECT_16_9 + 0.01f),
+                landscapeFillScreen = landscapeFillScreen,
+                onToggleLandscapeFill = { landscapeFillScreen = !landscapeFillScreen }
             )
         }
     }
@@ -1117,7 +1178,11 @@ private fun FullScreenVideoOverlay(
     onToggleLike: () -> Unit,
     onOpenQueue: () -> Unit,
     onSaveToVault: () -> Unit,
-    onOpenSpeedAndSleepTimer: () -> Unit = {}
+    onOpenSpeedAndSleepTimer: () -> Unit = {},
+    onOpenVideoQuality: () -> Unit = {},
+    landscapeFillAvailable: Boolean = false,
+    landscapeFillScreen: Boolean = true,
+    onToggleLandscapeFill: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -1317,6 +1382,27 @@ private fun FullScreenVideoOverlay(
                             )
                         }
                     }
+                    if (landscapeFillAvailable) {
+                        IconButton(onClick = {
+                            bumpInteraction()
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleLandscapeFill()
+                        }) {
+                            Icon(
+                                imageVector = if (landscapeFillScreen) {
+                                    Icons.Default.FitScreen
+                                } else {
+                                    Icons.Default.CropFree
+                                },
+                                contentDescription = if (landscapeFillScreen) {
+                                    "Fit video to 16:9"
+                                } else {
+                                    "Fill screen edge-to-edge"
+                                },
+                                tint = if (landscapeFillScreen) VibeColors.EmeraldGlow else Color.White
+                            )
+                        }
+                    }
                     IconButton(onClick = {
                         bumpInteraction()
                         onToggleLandscape()
@@ -1506,7 +1592,7 @@ private fun FullScreenVideoOverlay(
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    // Secondary pill row: Save to Vault, Speed/Sleep Timer, and Up Next — single-line, zero wrapping.
+                    // Secondary pill row: Save to Vault, Speed/Sleep Timer, Video Quality, and Up Next — single-line, zero wrapping.
                     val speedSleepActive = kotlin.math.abs(playbackState.playbackSpeed - 1.0f) > 0.01f ||
                         playbackState.sleepTimerEndOfTrack ||
                         playbackState.sleepTimerRemainingMs != null
@@ -1599,6 +1685,50 @@ private fun FullScreenVideoOverlay(
                             }
                         }
 
+                        // Video Quality pill: shows the preferred quality, or the live quality YouTube
+                        // reports while on Auto. Single-line, weighted so it never collides on narrow screens.
+                        val qualityActive = playbackState.preferredQuality != VideoQuality.AUTO
+                        val qualityPillLabel = when {
+                            qualityActive -> playbackState.preferredQuality.shortLabel
+                            playbackState.activeQuality != VideoQuality.AUTO -> playbackState.activeQuality.shortLabel
+                            else -> "Auto"
+                        }
+                        Surface(
+                            onClick = {
+                                bumpInteraction()
+                                onOpenVideoQuality()
+                            },
+                            shape = RoundedCornerShape(20.dp),
+                            color = VibeColors.SmokedGlass.copy(alpha = 0.88f),
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .border(
+                                    width = 0.8.dp,
+                                    brush = if (qualityActive) VibeBrushes.motherOfPearlInlay(0.55f) else VibeBrushes.brushedPlatinumBorder(0.38f),
+                                    shape = RoundedCornerShape(20.dp)
+                                )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.HighQuality,
+                                    contentDescription = "Video quality",
+                                    tint = if (qualityActive) VibeColors.EmeraldGlow else VibeColors.PlatinumMid,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = qualityPillLabel,
+                                    style = MaterialTheme.typography.labelLarge.copy(brush = VibeBrushes.platinumTextBrush),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
                         Surface(
                             onClick = onOpenQueue,
                             shape = RoundedCornerShape(20.dp),
@@ -1633,4 +1763,21 @@ private fun FullScreenVideoOverlay(
             }
         }
     }
+}
+
+private const val VIDEO_ASPECT_16_9 = 16f / 9f
+private const val MAX_LANDSCAPE_FILL_SCALE = 1.5f
+
+/**
+ * Depth-first search of the public view hierarchy for the WebView that hosts the official YouTube
+ * IFrame player inside a YouTubePlayerView. Uses only public ViewGroup APIs (no reflection).
+ */
+internal fun findYouTubeIFrameWebView(root: View): WebView? {
+    if (root is WebView) return root
+    if (root is ViewGroup) {
+        for (index in 0 until root.childCount) {
+            findYouTubeIFrameWebView(root.getChildAt(index))?.let { return it }
+        }
+    }
+    return null
 }

@@ -19,6 +19,8 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -48,6 +50,7 @@ import com.vibevault.app.core.playback.PlayerDisplayModeTransitions
 import com.vibevault.app.ui.components.YouTubePlayerOverlay
 import com.vibevault.app.ui.components.QueueBottomSheet
 import com.vibevault.app.ui.components.SpeedAndSleepTimerSheet
+import com.vibevault.app.ui.components.VideoQualitySheet
 import com.vibevault.app.ui.screens.HomeScreen
 import com.vibevault.app.ui.screens.LibraryScreen
 import com.vibevault.app.ui.screens.SearchScreen
@@ -76,6 +79,9 @@ fun VibeVaultApp(container: AppContainer) {
     val isPlayerExpanded = playerDisplayMode.isExpanded
     var showQueueSheet by remember { mutableStateOf(false) }
     var showSpeedSleepSheet by remember { mutableStateOf(false) }
+    var showVideoQualitySheet by remember { mutableStateOf(false) }
+    var qualitySheetOpenedFromFullScreen by remember { mutableStateOf(false) }
+    var landscapeRequestTick by remember { mutableIntStateOf(0) }
     var trackForPlaylist by remember { mutableStateOf<Track?>(null) }
     var selectedPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
 
@@ -209,6 +215,32 @@ fun VibeVaultApp(container: AppContainer) {
     }
 
     // A dismissed player resets to the mini presentation for the next track.
+    // Auto Full-Screen on Landscape Rotation: turning the phone sideways while a video is loaded
+    // enters full-screen video (with landscape edge-to-edge fill). Only a rotation INTO landscape
+    // triggers it, so exiting full-screen while still sideways is respected. Rotating back to portrait
+    // after an auto-entered session returns to the previous view. No orientation lock is set here, so
+    // the activity stays free to follow the sensor (SCREEN_ORIENTATION_UNSPECIFIED).
+    val deviceOrientation = LocalConfiguration.current.orientation
+    var lastDeviceOrientation by remember { mutableIntStateOf(deviceOrientation) }
+    var autoLandscapeReturnMode by remember { mutableStateOf<PlayerDisplayMode?>(null) }
+    LaunchedEffect(deviceOrientation, currentTrack?.id) {
+        val rotatedToLandscape = deviceOrientation == Configuration.ORIENTATION_LANDSCAPE &&
+            lastDeviceOrientation != Configuration.ORIENTATION_LANDSCAPE
+        val rotatedToPortrait = deviceOrientation == Configuration.ORIENTATION_PORTRAIT &&
+            lastDeviceOrientation == Configuration.ORIENTATION_LANDSCAPE
+        lastDeviceOrientation = deviceOrientation
+        if (rotatedToLandscape && currentTrack != null && !playerDisplayMode.isFullScreenVideo) {
+            autoLandscapeReturnMode = playerDisplayMode
+            playerDisplayMode = PlayerDisplayModeTransitions.onEnterFullScreen()
+        } else if (rotatedToPortrait) {
+            val returnMode = autoLandscapeReturnMode
+            if (returnMode != null && playerDisplayMode.isFullScreenVideo) {
+                playerDisplayMode = returnMode
+            }
+            autoLandscapeReturnMode = null
+        }
+    }
+
     LaunchedEffect(currentTrack == null) {
         if (currentTrack == null) playerDisplayMode = PlayerDisplayModeTransitions.onPlayerDismissed()
     }
@@ -403,7 +435,15 @@ fun VibeVaultApp(container: AppContainer) {
                         playerDisplayMode = PlayerDisplayModeTransitions.onOpenQueueFromFullScreen()
                     }
                     showSpeedSleepSheet = true
-                }
+                },
+                onOpenVideoQuality = {
+                    qualitySheetOpenedFromFullScreen = playerDisplayMode.isFullScreenVideo
+                    if (playerDisplayMode.isFullScreenVideo) {
+                        playerDisplayMode = PlayerDisplayModeTransitions.onOpenQueueFromFullScreen()
+                    }
+                    showVideoQualitySheet = true
+                },
+                landscapeRequestTick = landscapeRequestTick
             )
         }
 
@@ -418,6 +458,26 @@ fun VibeVaultApp(container: AppContainer) {
                 onSelectSleepMinutes = { container.playbackController.setSleepTimerMinutes(it) },
                 onSelectEndOfTrack = { container.playbackController.setSleepTimerEndOfTrack() },
                 onDismiss = { showSpeedSleepSheet = false }
+            )
+        }
+
+        if (showVideoQualitySheet) {
+            VideoQualitySheet(
+                preferredQuality = playbackState.preferredQuality,
+                activeQuality = playbackState.activeQuality,
+                onSelectQuality = { container.playbackController.setPreferredQuality(it) },
+                onDismiss = { showVideoQualitySheet = false },
+                onEnterFullScreen = {
+                    showVideoQualitySheet = false
+                    // Always lands in full-screen video: check the quality, press the button, get full screen.
+                    // From Now Playing it also requests landscape side-playing (edge-to-edge fill); when the
+                    // sheet was opened from full-screen it returns to full-screen in the current orientation.
+                    playerDisplayMode = PlayerDisplayModeTransitions.onEnterFullScreen()
+                    if (!qualitySheetOpenedFromFullScreen) {
+                        landscapeRequestTick++
+                    }
+                    qualitySheetOpenedFromFullScreen = false
+                }
             )
         }
 

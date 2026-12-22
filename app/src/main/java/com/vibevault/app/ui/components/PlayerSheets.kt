@@ -2,6 +2,7 @@ package com.vibevault.app.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -23,6 +24,10 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,12 +50,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vibevault.app.core.model.PlaylistSummary
 import com.vibevault.app.core.model.QueueState
 import com.vibevault.app.core.model.Track
+import com.vibevault.app.core.model.VideoQuality
 import com.vibevault.app.ui.theme.VibeBrushes
 import com.vibevault.app.ui.theme.VibeColors
 
@@ -343,6 +353,153 @@ fun SpeedAndSleepTimerSheet(
                     )
                 }
             }
+        }
+    }
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun VideoQualitySheet(
+    preferredQuality: VideoQuality,
+    activeQuality: VideoQuality,
+    onSelectQuality: (VideoQuality) -> Unit,
+    onDismiss: () -> Unit,
+    onEnterFullScreen: () -> Unit = onDismiss
+) {
+    val haptics = LocalHapticFeedback.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = VibeColors.OnyxDeep,
+        contentColor = VibeColors.PlatinumBright
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(Icons.Default.HighQuality, contentDescription = null, tint = VibeColors.EmeraldGlow)
+                Text(
+                    text = "Video Quality",
+                    style = MaterialTheme.typography.titleLarge.copy(brush = VibeBrushes.platinumTextBrush),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            // Live stream badge: the real quality YouTube reports through onPlaybackQualityChange.
+            val liveLabel = if (activeQuality == VideoQuality.AUTO) {
+                "Live stream: Auto (adaptive)"
+            } else {
+                "Live stream: " + activeQuality.label
+            }
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = VibeColors.SmokedGlass.copy(alpha = 0.88f),
+                modifier = Modifier.border(0.8.dp, VibeBrushes.motherOfPearlInlay(0.5f), RoundedCornerShape(20.dp))
+            ) {
+                Text(
+                    text = liveLabel,
+                    style = MaterialTheme.typography.labelLarge.copy(brush = VibeBrushes.motherOfPearlTextBrush),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .border(0.75.dp, VibeBrushes.brushedPlatinumBorder(0.38f), RoundedCornerShape(16.dp)),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                VideoQuality.MENU_OPTIONS.forEach { quality ->
+                    val selected = quality == preferredQuality
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                if (selected) VibeColors.Emerald.copy(alpha = 0.16f) else VibeColors.SmokedGlass.copy(alpha = 0.55f)
+                            )
+                            .selectable(
+                                selected = selected,
+                                role = Role.RadioButton,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectQuality(quality)
+                                }
+                            )
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = quality.label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = if (selected) VibeColors.EmeraldGlow else VibeColors.PlatinumBright,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Selected",
+                                tint = VibeColors.EmeraldGlow,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Full Screen action: check the quality, then jump straight into edge-to-edge full-screen video.
+            Button(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onEnterFullScreen()
+                },
+                shape = RoundedCornerShape(24.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = VibeColors.Emerald,
+                    contentColor = Color.Black
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .border(0.9.dp, VibeBrushes.brushedPlatinumBorder(0.55f), RoundedCornerShape(24.dp))
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Fullscreen,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+                Text(
+                    text = "Full Screen",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Text(
+                text = "YouTube's adaptive player may step down quality on slower connections.",
+                style = MaterialTheme.typography.bodySmall,
+                color = VibeColors.TextSecondary
+            )
         }
     }
 }

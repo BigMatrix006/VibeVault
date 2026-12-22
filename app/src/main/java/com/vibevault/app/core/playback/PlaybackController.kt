@@ -7,6 +7,7 @@ import com.vibevault.app.core.model.PlaybackState
 import com.vibevault.app.core.model.QueueState
 import com.vibevault.app.core.model.RepeatMode
 import com.vibevault.app.core.model.Track
+import com.vibevault.app.core.model.VideoQuality
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -177,6 +178,10 @@ class PlaybackController(
             _playbackState.update {
                 it.copy(isPlaying = false, isBuffering = false, audioLevels = emptyList(), errorMessage = msg)
             }
+        },
+        onQualityChanged = { quality ->
+            // Real live stream quality reported by YouTube's onPlaybackQualityChange event.
+            _playbackState.update { it.copy(activeQuality = quality) }
         },
         onErrorWithCode = { errorCode, _ ->
             _telemetry.update { t ->
@@ -365,6 +370,15 @@ class PlaybackController(
         youtubeBridge.setPlaybackSpeed(normalized)
     }
 
+    /**
+     * Stores the preferred video quality (kept across track changes, retries and stall reloads)
+     * and forwards it to the YouTube IFrame player as an official quality hint.
+     */
+    fun setPreferredQuality(quality: VideoQuality) {
+        _playbackState.update { it.copy(preferredQuality = quality) }
+        youtubeBridge.setPreferredQuality(quality)
+    }
+
     fun setSleepTimerMinutes(minutes: Int?) {
         sleepTimerJob?.cancel()
         sleepTimerJob = null
@@ -459,6 +473,7 @@ class PlaybackController(
                 playbackMode = PlaybackMode.VIDEO,
                 hasVideoTrack = true,
                 audioLevels = emptyList(),
+                activeQuality = VideoQuality.AUTO,
                 errorMessage = null
             )
         }
