@@ -104,7 +104,7 @@ class ResourcesManifestAndEntryPointsTest {
     }
 
     @Test
-    fun launcherVectors_useAdaptiveIconCanvasAndCozyNostalgicBrand() {
+    fun launcherVectors_useAdaptiveIconCanvasAndBespokeRareMaterialsBrand() {
         for (name in File(res, "drawable").listFiles().orEmpty().filter { it.extension == "xml" }.map { it.name }.sorted()) {
             val doc = parse(File(res, "drawable/" + name))
             val v = doc.documentElement
@@ -116,19 +116,24 @@ class ResourcesManifestAndEntryPointsTest {
             assertTrue(elements(doc, "path").isNotEmpty())
             elements(doc, "path").forEach { assertTrue(name + " path without data", it.android("pathData").isNotBlank()) }
         }
-        // Cozy & Nostalgic direction: warm antique brass / honey gold medallion and cream-amber V.
+        // Modern & Contemporary Luxury direction: Black Onyx, Brushed Platinum, Smoked Glass, Mother-of-Pearl inlay.
         val foreground = File(res, "drawable/ic_launcher_foreground.xml").readText()
-        for (warm in listOf("#FFE4A3", "#E6A94C", "#9E6324", "#FFF6E5", "#F5C77E", "#D98836")) {
-            assertTrue("Foreground missing cozy warm-gold/amber tone " + warm, foreground.contains(warm, ignoreCase = true))
+        for (tone in listOf("#1E222B", "#0A0C10", "#28FFFFFF", "#F8FAFC", "#CBD5E1", "#64748B", "#FFFFFF", "#D6DCE5", "#7E8796")) {
+            assertTrue("Foreground missing onyx/smoked-glass/brushed-platinum tone " + tone, foreground.contains(tone, ignoreCase = true))
+        }
+        for (pearl in listOf("#FFFDF9", "#F3EEF8", "#DCEEF2", "#EFE6DC")) {
+            assertTrue("Foreground missing mother-of-pearl inlay tone " + pearl, foreground.contains(pearl, ignoreCase = true))
         }
         val background = File(res, "drawable/ic_launcher_background.xml").readText()
-        for (warm in listOf("#1A110C", "#5C341C", "#A65E26")) {
-            assertTrue("Background missing cozy espresso/amber tone " + warm, background.contains(warm, ignoreCase = true))
+        for (tone in listOf("#050608", "#0D0F14", "#181C24", "#14FFFFFF", "#2EE2E8F0")) {
+            assertTrue("Background missing black-onyx/smoked-glass/platinum tone " + tone, background.contains(tone, ignoreCase = true))
         }
-        // The launcher icon must not carry the old emerald or platinum palettes.
+        // The launcher icon must not carry the earlier emerald, cozy vinyl, or champagne-gold palettes.
         for (name in listOf("ic_launcher_background.xml", "ic_launcher_foreground.xml")) {
             val text = File(res, "drawable/" + name).readText()
-            assertFalse(name + " still uses emerald #1DB954", text.contains("#1DB954", ignoreCase = true))
+            for (stale in listOf("#1DB954", "#E6A94C", "#A65E26", "#1A110C", "#CFA760", "#DFBA74", "#E5C687")) {
+                assertFalse(name + " still uses stale palette tone " + stale, text.contains(stale, ignoreCase = true))
+            }
         }
         val monochrome = File(res, "drawable/ic_launcher_monochrome.xml").readText()
         assertTrue("Monochrome layer must be pure white", monochrome.contains("#FFFFFF", ignoreCase = true))

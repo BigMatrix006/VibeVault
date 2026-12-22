@@ -4,23 +4,20 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Android 13+ themed icon: cozy vinyl-vault medallion + V + soundwave chevron silhouette.
+    <!-- Android 13+ themed icon: chamfered smoked-glass vault shield, architectural platinum V with mother-of-pearl inlay, apex diamond.
          All artwork stays inside the adaptive safe zone (radius &lt;= 30dp around 54,54). -->
-    <!-- Medallion rim with the dark-vinyl center knocked out (even-odd) -->
+    <!-- Chamfered vault frame with the inner chamber knocked out (even-odd) -->
     <path
         android:fillColor="#FFFFFF"
         android:fillType="evenOdd"
-        android:pathData="M54,27 C68.6,27 80.5,38.9 80.5,53.5 C80.5,68.1 68.6,80 54,80 C39.4,80 27.5,68.1 27.5,53.5 C27.5,38.9 39.4,27 54,27 Z M54,31.2 A22.3,22.3 0 1,1 53.99,31.2 Z" />
-    <!-- Rounded-bevel V monogram -->
+        android:pathData="M45,27 L63,27 L79.5,43.5 L79.5,64.5 L63,81 L45,81 L28.5,64.5 L28.5,43.5 Z M47,31 L61,31 L75.5,45.5 L75.5,62.5 L61,77 L47,77 L32.5,62.5 L32.5,45.5 Z" />
+    <!-- Architectural double-ribbon V with the ribbon gaps knocked out (even-odd) -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M40.2,41.4 L45.6,41.4 C46.1,41.4 46.5,41.7 46.7,42.2 L54,59.2 L61.3,42.2 C61.5,41.7 61.9,41.4 62.4,41.4 L67.8,41.4 C68.6,41.4 69.1,42.3 68.7,43.2 L58.1,67.8 C57.8,68.4 57.3,68.8 56.6,68.8 L51.4,68.8 C50.7,68.8 50.2,68.4 49.9,67.8 L39.3,43.2 C38.9,42.3 39.4,41.4 40.2,41.4 Z" />
-    <!-- Warm soundwave / heart-resonance chevron -->
+        android:fillType="evenOdd"
+        android:pathData="M38.6,39.2 L49.6,39.2 L54,50.2 L58.4,39.2 L69.4,39.2 L57.6,71.6 L50.4,71.6 Z M44.2,39.2 L46.4,39.2 L54,58.4 L61.6,39.2 L63.8,39.2 L55.6,60.4 L52.4,60.4 Z" />
+    <!-- Apex diamond acoustic pulse -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M48.4,41.4 L51.4,41.4 L54,47.4 L56.6,41.4 L59.6,41.4 L54.9,51.6 C54.5,52.4 53.5,52.4 53.1,51.6 Z" />
-    <!-- Brass needle / lock accent dot -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M54,33.4 A1.7,1.7 0 1,1 53.99,33.4 Z" />
+        android:pathData="M54,40.2 L57.2,44 L54,47.8 L50.8,44 Z" />
 </vector>
