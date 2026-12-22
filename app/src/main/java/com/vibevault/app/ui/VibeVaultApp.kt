@@ -779,7 +779,8 @@ fun VibeVaultApp(container: AppContainer) {
                         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         runCatching { appContext.startActivity(intent) }
                     }
-                }
+                },
+                copyLinkUrl = currentTrack?.shareableUrl()
             )
         }
 

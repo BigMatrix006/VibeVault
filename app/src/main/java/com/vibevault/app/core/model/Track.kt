@@ -34,6 +34,18 @@ data class Track(
     val localFilePath: String?
         get() = if (isOffline) externalId else null
 
+    /**
+     * Canonical public URL that can be shared or copied, or null when the track has no shareable link.
+     * YouTube tracks with a well-formed 11-character video ID return https://www.youtube.com/watch?v=<id>;
+     * offline MP3 / MP4 files live only on this device, so they return null (no dead Copy Link buttons).
+     */
+    fun shareableUrl(): String? {
+        if (source != TrackSource.YOUTUBE) return null
+        val videoId = externalId.trim()
+        if (!YOUTUBE_VIDEO_ID.matches(videoId)) return null
+        return "https://www.youtube.com/watch?v=$videoId"
+    }
+
     val offlineFormatLabel: String?
         get() = when (source) {
             TrackSource.OFFLINE_AUDIO -> "MP3"
@@ -42,6 +54,8 @@ data class Track(
         }
 
     companion object {
+        private val YOUTUBE_VIDEO_ID = Regex("^[A-Za-z0-9_-]{11}$")
+
         fun canonicalId(externalId: String): String = "yt:$externalId"
         fun canonicalId(source: TrackSource, externalId: String): String = when (source) {
             TrackSource.YOUTUBE -> "yt:$externalId"

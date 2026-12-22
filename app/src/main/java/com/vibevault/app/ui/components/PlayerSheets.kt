@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -56,12 +58,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalContext
+import android.content.Context
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
@@ -387,9 +394,20 @@ fun VideoQualitySheet(
     onResetCustomEnhancement: () -> Unit = onDismiss,
     onToggleEnhancement: () -> Unit = onDismiss,
     isOfflineTrack: Boolean = false,
-    onOpenInYouTube: (() -> Unit)? = null
+    onOpenInYouTube: (() -> Unit)? = null,
+    copyLinkUrl: String? = null
 ) {
     val haptics = LocalHapticFeedback.current
+    val context = LocalContext.current
+    var linkCopiedTick by remember { mutableIntStateOf(0) }
+    var linkCopied by remember { mutableStateOf(false) }
+    LaunchedEffect(linkCopiedTick) {
+        if (linkCopiedTick > 0) {
+            linkCopied = true
+            delay(1800L)
+            linkCopied = false
+        }
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = VibeColors.OnyxDeep,
@@ -529,6 +547,11 @@ fun VideoQualitySheet(
             }
 
             if (!isOfflineTrack && onOpenInYouTube != null) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+              ) {
                 OutlinedButton(
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -536,7 +559,7 @@ fun VideoQualitySheet(
                     },
                     shape = RoundedCornerShape(24.dp),
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .weight(1f)
                         .height(46.dp)
                 ) {
                     Icon(
@@ -547,7 +570,8 @@ fun VideoQualitySheet(
                     )
                     Spacer(modifier = Modifier.size(8.dp))
                     Text(
-                        text = "Open in YouTube (Official Offline)",
+                        // Shorter label when the Copy Link pill shares the row, so neither label gets cut off.
+                        text = if (copyLinkUrl != null) "Open in YouTube" else "Open in YouTube (Official Offline)",
                         color = VibeColors.PlatinumBright,
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
@@ -555,6 +579,56 @@ fun VideoQualitySheet(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+
+                // Copy Link pill beside Open in YouTube: only for tracks with a real shareable URL.
+                if (copyLinkUrl != null) {
+                    val pillShape = RoundedCornerShape(24.dp)
+                    Surface(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            val written = clipboard != null && runCatching {
+                                clipboard.setPrimaryClip(
+                                    android.content.ClipData.newPlainText("VibeVault Track Link", copyLinkUrl)
+                                )
+                            }.isSuccess
+                            if (written) linkCopiedTick++
+                        },
+                        shape = pillShape,
+                        color = VibeColors.OnyxDeep,
+                        modifier = Modifier
+                            .height(46.dp)
+                            .border(
+                                width = 0.9.dp,
+                                brush = if (linkCopied) VibeBrushes.motherOfPearlInlay(0.72f) else VibeBrushes.brushedPlatinumBorder(0.52f),
+                                shape = pillShape
+                            )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .height(46.dp)
+                                .background(VibeColors.SmokedGlass.copy(alpha = 0.72f))
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (linkCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                                contentDescription = "Copy link",
+                                tint = VibeColors.PearlWarm,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (linkCopied) "Link copied" else "Copy Link",
+                                style = MaterialTheme.typography.labelLarge.copy(brush = VibeBrushes.motherOfPearlTextBrush),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+              }
             }
 
             Text(

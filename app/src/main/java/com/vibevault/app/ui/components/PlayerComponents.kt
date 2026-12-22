@@ -78,6 +78,8 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.CropFree
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.filled.SkipNext
@@ -112,6 +114,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -701,6 +704,24 @@ private fun FullScreenNowPlaying(
         (playbackState.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     }
 
+    // Copy Link (only for tracks with a real shareable URL, i.e. YouTube tracks).
+    val shareableUrl = track.shareableUrl()
+    var linkCopiedTick by remember(track.id) { mutableIntStateOf(0) }
+    var linkCopied by remember(track.id) { mutableStateOf(false) }
+    LaunchedEffect(linkCopiedTick) {
+        if (linkCopiedTick > 0) {
+            linkCopied = true
+            delay(LINK_COPIED_BADGE_MS)
+            linkCopied = false
+        }
+    }
+    val copyLink: () -> Unit = {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (shareableUrl != null && copyTrackLinkToClipboard(context, shareableUrl)) {
+            linkCopiedTick++
+        }
+    }
+
     // 100% opaque ObsidianBg base underneath the dynamic artwork gradient + pointer consumption
     // so Home/Search/Vault screens underneath can NEVER visually bleed through or receive taps.
     Box(
@@ -758,12 +779,21 @@ private fun FullScreenNowPlaying(
                     Spacer(modifier = Modifier.height(2.dp))
                     SourceBadge(source = track.source)
                 }
-                IconButton(onClick = onAddToPlaylist) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
-                        contentDescription = "Add to playlist",
-                        tint = VibeColors.TextPrimary
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (shareableUrl != null) {
+                        CopyLinkIconButton(
+                            copied = linkCopied,
+                            onClick = copyLink,
+                            modifier = Modifier.padding(end = 4.dp)
+                        )
+                    }
+                    IconButton(onClick = onAddToPlaylist) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                            contentDescription = "Add to playlist",
+                            tint = VibeColors.TextPrimary
+                        )
+                    }
                 }
             }
 
@@ -1077,6 +1107,15 @@ private fun FullScreenNowPlaying(
                 }
             }
         }
+
+        // Brief "Link copied" confirmation, pinned under the header and never covering controls.
+        if (linkCopied) {
+            LinkCopiedBadge(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 64.dp)
+            )
+        }
     }
 }
 
@@ -1183,6 +1222,92 @@ private fun PlaybackErrorRecoveryCard(
     }
 }
 
+private const val LINK_COPIED_BADGE_MS = 1800L
+
+/** Minimum overlay width (dp) that leaves room for a Copy Link button in the full-screen top bar. */
+private val TOP_BAR_COPY_LINK_MIN_WIDTH = 560.dp
+
+/** Writes [url] to the system clipboard as plain text labelled "VibeVault Track Link". */
+private fun copyTrackLinkToClipboard(context: Context, url: String): Boolean {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        ?: return false
+    return runCatching {
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("VibeVault Track Link", url))
+    }.isSuccess
+}
+
+/**
+ * Rare Materials one-tap Copy Link icon button: Black Onyx circle, Smoked Glass depth, Brushed
+ * Platinum hairline (Mother-of-Pearl inlay once copied) and a Mother-of-Pearl tinted copy icon.
+ */
+@Composable
+private fun CopyLinkIconButton(
+    copied: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = CircleShape
+    Surface(
+        onClick = onClick,
+        shape = shape,
+        color = VibeColors.OnyxDeep,
+        modifier = modifier
+            .size(44.dp)
+            .border(
+                width = 0.85.dp,
+                brush = if (copied) VibeBrushes.motherOfPearlInlay(0.72f) else VibeBrushes.brushedPlatinumBorder(0.52f),
+                shape = shape
+            )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(VibeColors.SmokedGlass.copy(alpha = 0.62f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                contentDescription = "Copy link",
+                tint = VibeColors.PearlWarm,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+    }
+}
+
+/** Transient "Link copied" confirmation badge in the Rare Materials palette. */
+@Composable
+private fun LinkCopiedBadge(modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(18.dp)
+    Surface(
+        shape = shape,
+        color = VibeColors.OnyxDeep,
+        modifier = modifier.border(0.9.dp, VibeBrushes.motherOfPearlInlay(0.66f), shape)
+    ) {
+        Row(
+            modifier = Modifier
+                .background(VibeColors.SmokedGlass.copy(alpha = 0.78f))
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = VibeColors.PearlWarm,
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                text = "Link copied",
+                style = MaterialTheme.typography.labelLarge.copy(brush = VibeBrushes.motherOfPearlTextBrush),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
 private const val FULLSCREEN_CONTROLS_AUTO_HIDE_MS = 3500L
 
 /**
@@ -1272,6 +1397,28 @@ private fun FullScreenVideoOverlay(
             Uri.parse("https://www.youtube.com/watch?v=" + track.externalId)
         )
         runCatching { context.startActivity(ytIntent) }
+    }
+
+    // Copy Link: only for tracks with a real shareable URL (YouTube). In the top bar it appears only
+    // when the bar is wide enough (landscape / tablets) that the title keeps its room; on narrow
+    // portrait screens the Copy Link pill in the Video Quality sheet is one tap away instead.
+    val shareableUrl = track.shareableUrl()
+    val topBarHasRoomForCopyLink = LocalConfiguration.current.screenWidthDp.dp >= TOP_BAR_COPY_LINK_MIN_WIDTH
+    var linkCopiedTick by remember(track.id) { mutableIntStateOf(0) }
+    var linkCopied by remember(track.id) { mutableStateOf(false) }
+    LaunchedEffect(linkCopiedTick) {
+        if (linkCopiedTick > 0) {
+            linkCopied = true
+            delay(LINK_COPIED_BADGE_MS)
+            linkCopied = false
+        }
+    }
+    val copyLink: () -> Unit = {
+        bumpInteraction()
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (shareableUrl != null && copyTrackLinkToClipboard(context, shareableUrl)) {
+            linkCopiedTick++
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -1478,6 +1625,13 @@ private fun FullScreenVideoOverlay(
                             imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
                             contentDescription = "Save to Vault",
                             tint = Color.White
+                        )
+                    }
+                    if (shareableUrl != null && topBarHasRoomForCopyLink) {
+                        CopyLinkIconButton(
+                            copied = linkCopied,
+                            onClick = copyLink,
+                            modifier = Modifier.padding(start = 2.dp, end = 4.dp)
                         )
                     }
                 }
@@ -1814,6 +1968,17 @@ private fun FullScreenVideoOverlay(
                 }
                 }
             }
+        }
+
+        // Brief "Link copied" confirmation just beneath the solid Onyx header (never over the controls).
+        if (linkCopied) {
+            LinkCopiedBadge(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .displayCutoutPadding()
+                    .padding(top = 72.dp)
+            )
         }
     }
 }
