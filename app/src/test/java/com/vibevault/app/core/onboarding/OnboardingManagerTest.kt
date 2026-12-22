@@ -131,6 +131,39 @@ class OnboardingManagerTest {
     }
 
     @Test
+    fun replayReseedReplacesOnboardingFactsAndClearsAdmiraFactWhenSwitchedOff() {
+        val manager = OnboardingManager(InMemoryOnboardingStore())
+        val store = memoryStore()
+        val admira = manager.completeOnboarding(
+            OnboardingProfile(displayName = "Admira", preferredMoods = listOf("Relax"), favoriteGenres = listOf("Pop"))
+        )
+        val first = manager.seedAgentMemory(admira, store)
+        assertTrue(first.rememberedFacts.contains(OnboardingManager.ADMIRA_EDITION_FACT))
+
+        // Unrelated agent facts must survive a re-seed.
+        store.updateActive { it.copy(rememberedFacts = it.rememberedFacts + "Likes acoustic covers") }
+
+        manager.resetOnboarding()
+        val replayed = manager.completeOnboarding(
+            OnboardingProfile(displayName = "Nikson", preferredMoods = listOf("Focus"), favoriteGenres = listOf("Electronic"))
+        )
+        val second = manager.seedAgentMemory(replayed, store)
+        val facts = second.rememberedFacts
+        assertFalse(facts.contains(OnboardingManager.ADMIRA_EDITION_FACT))
+        assertEquals(1, facts.count { it.startsWith(OnboardingManager.FACT_PREFIX_NAME) })
+        assertEquals(1, facts.count { it.startsWith(OnboardingManager.FACT_PREFIX_GENRES) })
+        assertEquals(1, facts.count { it.startsWith(OnboardingManager.FACT_PREFIX_MOODS) })
+        assertTrue(facts.contains("Listener's name: Nikson"))
+        assertFalse(facts.any { it.contains("Admira") })
+        assertFalse(facts.any { it == "Favorite genres: Pop" || it == "Preferred moods: Relax" })
+        assertTrue(facts.contains("Likes acoustic covers"))
+
+        // Re-seeding the same replay again stays idempotent.
+        val third = manager.seedAgentMemory(replayed, store)
+        assertEquals(facts, third.rememberedFacts)
+    }
+
+    @Test
     fun seedAgentMemoryForSkippedProfileKeepsGuestAndAddsFallbackQuery() {
         val manager = OnboardingManager(InMemoryOnboardingStore())
         val store = memoryStore()

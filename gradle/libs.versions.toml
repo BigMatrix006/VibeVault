@@ -14,6 +14,8 @@ coil = "2.7.0"
 palette = "1.0.0"
 coroutines = "1.9.0"
 youtubePlayer = "13.1.0"
+billing = "9.2.1"
+webkit = "1.15.0"
 junit = "4.13.2"
 
 [libraries]
@@ -42,6 +44,9 @@ kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
 androidx-palette-ktx = { group = "androidx.palette", name = "palette-ktx", version.ref = "palette" }
 youtube-player-core = { group = "com.pierfrancescosoffritti.androidyoutubeplayer", name = "core", version.ref = "youtubePlayer" }
+
+billing-ktx = { group = "com.android.billingclient", name = "billing", version.ref = "billing" }
+androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }

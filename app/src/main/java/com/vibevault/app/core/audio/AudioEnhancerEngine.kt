@@ -3,6 +3,8 @@ package com.vibevault.app.core.audio
 import android.content.Context
 import android.content.SharedPreferences
 import android.media.audiofx.BassBoost
+import android.media.audiofx.DynamicsProcessing
+import android.os.Build
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import kotlin.math.abs
@@ -147,6 +149,61 @@ object AudioEnhanceMath {
 }
 
 /**
+ * Pure, unit-testable parameters for the zero-distortion [DynamicsProcessing] pipeline (API 28+):
+ * InputGain headroom -> 5-band PreEQ -> 3-band MBC -> Limiter (shared L/R link group).
+ * Offline playback only; never applied to the YouTube IFrame / WebView audio.
+ */
+object DynamicsProcessingMath {
+    const val CHANNEL_COUNT = 2
+    const val INPUT_GAIN_DB = -2.5f
+    val PRE_EQ_CUTOFFS_HZ: List<Float> = listOf(45f, 90f, 180f, 1000f, 8000f)
+    private val BASS_SHAPE_DB: List<Float> = listOf(4f, 3f, 1f, 0f, 0f)
+    const val PRE_EQ_MAX_DB = 12f
+    const val PRE_EQ_MIN_DB = -12f
+
+    val MBC_CUTOFFS_HZ: List<Float> = listOf(150f, 4000f, 20000f)
+    val MBC_RATIOS: List<Float> = listOf(3f, 1.5f, 1f)
+    val MBC_THRESHOLDS_DB: List<Float> = listOf(-18f, -12f, 0f)
+    val MBC_ATTACK_MS: List<Float> = listOf(30f, 10f, 5f)
+    val MBC_RELEASE_MS: List<Float> = listOf(200f, 120f, 80f)
+
+    const val POST_EQ_CUTOFF_HZ = 250f
+    const val POST_EQ_GAIN_DB = -1f
+
+    const val LIMITER_LINK_GROUP = 0
+    const val LIMITER_ATTACK_MS = 1f
+    const val LIMITER_RELEASE_MS = 60f
+    const val LIMITER_RATIO = 20f
+    const val LIMITER_THRESHOLD_DB = -1.0f
+    const val LIMITER_POST_GAIN_DB = 0f
+
+    data class Plan(
+        val active: Boolean,
+        val inputGainDb: Float,
+        val preEqGainsDb: List<Float>,
+        val postEqGainDb: Float,
+        val limiterThresholdDb: Float
+    )
+
+    /** Maps the resolved user curve onto the DynamicsProcessing stages. */
+    fun plan(curve: AudioEnhanceMath.PresetCurve): Plan {
+        if (AudioEnhanceMath.isIdentity(curve)) {
+            return Plan(false, 0f, List(PRE_EQ_CUTOFFS_HZ.size) { 0f }, 0f, 0f)
+        }
+        val mapped = AudioEnhanceMath.mapBandsToDevice(curve.bandsDb, PRE_EQ_CUTOFFS_HZ)
+        val bass = AudioEnhanceMath.clampBassBoost(curve.bassBoostStrength) / AudioEnhanceMath.MAX_BASS_BOOST
+        val preEq = mapped.mapIndexed { i, band ->
+            (band + BASS_SHAPE_DB[i] * bass).coerceIn(PRE_EQ_MIN_DB, PRE_EQ_MAX_DB)
+        }
+        val loud = AudioEnhanceMath.clampLoudnessDb(curve.loudnessGainDb)
+        // Night-clarity loudness is folded into the input gain (still <= 0 dB) so the limiter keeps a fixed ceiling.
+        val inputGain = (INPUT_GAIN_DB + loud * 0.5f).coerceIn(-3f, 0f)
+        val postEq = if (bass > 0.5f) POST_EQ_GAIN_DB else 0f
+        return Plan(true, inputGain, preEq, postEq, LIMITER_THRESHOLD_DB)
+    }
+}
+
+/**
  * Real-time audio enhancement on top of the standard Android [android.media.audiofx] effects.
  * Every hardware call is guarded: devices without effects, or invalid sessions, degrade to a safe no-op.
  * Attach only to an app-owned playback session (offline player); never use session 0 (global mix).
@@ -156,28 +213,45 @@ class AudioEnhancerEngine {
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
     private var loudness: LoudnessEnhancer? = null
+    private var dynamics: DynamicsProcessing? = null
     private var attachedSessionId: Int = 0
     private var currentConfig: AudioEnhanceConfig = AudioEnhanceConfig()
 
     /** Honest state: true only when at least one hardware effect is attached to a live session. */
     val isHardwareAttached: Boolean
-        get() = equalizer != null || bassBoost != null || loudness != null
+        @Synchronized get() = dynamics != null || equalizer != null || bassBoost != null || loudness != null
 
     val attachedSession: Int
-        get() = if (isHardwareAttached) attachedSessionId else 0
+        @Synchronized get() = if (dynamics != null || equalizer != null || bassBoost != null || loudness != null) attachedSessionId else 0
 
     val config: AudioEnhanceConfig
-        get() = currentConfig
+        @Synchronized get() = currentConfig
+
+    /** True when the API 28+ DynamicsProcessing pipeline is the active engine (else legacy audiofx fallback). */
+    val isDynamicsProcessingActive: Boolean
+        @Synchronized get() = dynamics != null
 
     /**
      * Attaches to [audioSessionId]. Returns true when hardware effects are live.
-     * Session IDs <= 0 are rejected (no-op). Re-attaching releases the previous session first.
+     * Session IDs <= 0 are rejected (no-op; never the global mix / session 0).
+     * Re-attaching to the session already attached is a no-op that keeps the live effects (no audible pop).
+     * Re-attaching to a different session releases the previous session first.
+     * On API 28+ the zero-distortion DynamicsProcessing pipeline is preferred; API 26-27 or any OEM
+     * DynamicsProcessing failure falls back to Equalizer / BassBoost / LoudnessEnhancer.
      */
     @Synchronized
     fun attachToSession(audioSessionId: Int): Boolean {
+        if (audioSessionId > 0 && audioSessionId == attachedSessionId && hasEffects()) return true
         releaseEffects()
         if (audioSessionId <= 0) return false
         attachedSessionId = audioSessionId
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            dynamics = tryCreateDynamics(audioSessionId)
+        }
+        if (dynamics != null) {
+            applyResolved(AudioEnhanceMath.resolve(currentConfig))
+            return true
+        }
         equalizer = tryCreate { Equalizer(EFFECT_PRIORITY, audioSessionId) }
         bassBoost = tryCreate { BassBoost(EFFECT_PRIORITY, audioSessionId) }
         loudness = tryCreate { LoudnessEnhancer(audioSessionId) }
@@ -210,7 +284,70 @@ class AudioEnhancerEngine {
         null
     }
 
+    private fun hasEffects(): Boolean =
+        dynamics != null || equalizer != null || bassBoost != null || loudness != null
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.P)
+    private fun tryCreateDynamics(audioSessionId: Int): DynamicsProcessing? = try {
+        val config = DynamicsProcessing.Config.Builder(
+            DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+            DynamicsProcessingMath.CHANNEL_COUNT,
+            true, DynamicsProcessingMath.PRE_EQ_CUTOFFS_HZ.size,
+            true, DynamicsProcessingMath.MBC_CUTOFFS_HZ.size,
+            true, 1,
+            true
+        ).build()
+        val dp = DynamicsProcessing(EFFECT_PRIORITY, audioSessionId, config)
+        try {
+            configureDynamicsStages(dp)
+            dp
+        } catch (t: Throwable) {
+            runCatching { dp.release() }
+            throw t
+        }
+    } catch (t: Throwable) {
+        // OEM without DynamicsProcessing support, invalid session, or stub environment: use legacy fallback.
+        null
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.P)
+    private fun configureDynamicsStages(dp: DynamicsProcessing) {
+        // MBC bands must stay enabled = true: disabling a band mutes it instead of bypassing it.
+        DynamicsProcessingMath.MBC_CUTOFFS_HZ.forEachIndexed { i, cutoff ->
+            dp.setMbcBandAllChannelsTo(
+                i,
+                DynamicsProcessing.MbcBand(
+                    true,
+                    cutoff,
+                    DynamicsProcessingMath.MBC_ATTACK_MS[i],
+                    DynamicsProcessingMath.MBC_RELEASE_MS[i],
+                    DynamicsProcessingMath.MBC_RATIOS[i],
+                    DynamicsProcessingMath.MBC_THRESHOLDS_DB[i],
+                    6f,
+                    -90f,
+                    1f,
+                    0f,
+                    0f
+                )
+            )
+        }
+        dp.setLimiterAllChannelsTo(
+            DynamicsProcessing.Limiter(
+                true,
+                true,
+                DynamicsProcessingMath.LIMITER_LINK_GROUP,
+                DynamicsProcessingMath.LIMITER_ATTACK_MS,
+                DynamicsProcessingMath.LIMITER_RELEASE_MS,
+                DynamicsProcessingMath.LIMITER_RATIO,
+                DynamicsProcessingMath.LIMITER_THRESHOLD_DB,
+                DynamicsProcessingMath.LIMITER_POST_GAIN_DB
+            )
+        )
+    }
+
     private fun releaseEffects() {
+        dynamics?.let { fx -> runCatching { fx.enabled = false }; runCatching { fx.release() } }
+        dynamics = null
         equalizer?.let { fx -> runCatching { fx.enabled = false }; runCatching { fx.release() } }
         bassBoost?.let { fx -> runCatching { fx.enabled = false }; runCatching { fx.release() } }
         loudness?.let { fx -> runCatching { fx.enabled = false }; runCatching { fx.release() } }
@@ -222,12 +359,40 @@ class AudioEnhancerEngine {
 
     private fun applyResolved(curve: AudioEnhanceMath.PresetCurve) {
         val active = !AudioEnhanceMath.isIdentity(curve)
+        val dp = dynamics
+        if (dp != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val ok = runCatching { applyDynamics(dp, curve, active) }.isSuccess
+            if (ok) return
+            // OEM failure mid-flight: drop DynamicsProcessing and rebuild the legacy chain on the same session.
+            runCatching { dp.enabled = false }
+            runCatching { dp.release() }
+            dynamics = null
+            val session = attachedSessionId
+            if (session > 0) {
+                equalizer = tryCreate { Equalizer(EFFECT_PRIORITY, session) }
+                bassBoost = tryCreate { BassBoost(EFFECT_PRIORITY, session) }
+                loudness = tryCreate { LoudnessEnhancer(session) }
+            }
+        }
         equalizer?.let { eq ->
             runCatching {
+                // Disable first so an OEM exception while querying bands can never leave the EQ stuck on.
+                if (!active) {
+                    eq.enabled = false
+                    return@runCatching
+                }
                 val count = eq.numberOfBands.toInt()
+                if (count <= 0) {
+                    eq.enabled = false
+                    return@runCatching
+                }
                 val centers = (0 until count).map { i -> eq.getCenterFreq(i.toShort()) / 1000f }
                 val mapped = AudioEnhanceMath.mapBandsToDevice(curve.bandsDb, centers)
                 val range = eq.bandLevelRange
+                if (range.size < 2 || range[0] > range[1]) {
+                    eq.enabled = false
+                    return@runCatching
+                }
                 val lo = range[0].toInt()
                 val hi = range[1].toInt()
                 for (i in 0 until count) {
@@ -242,7 +407,7 @@ class AudioEnhancerEngine {
                 if (bb.strengthSupported) {
                     bb.setStrength(AudioEnhanceMath.bassBoostToStrength(curve.bassBoostStrength).toShort())
                 }
-                bb.enabled = active && curve.bassBoostStrength > 0f
+                bb.enabled = bb.strengthSupported && active && curve.bassBoostStrength > 0f
             }
         }
         loudness?.let { le ->
@@ -255,6 +420,25 @@ class AudioEnhancerEngine {
 
     private companion object {
         const val EFFECT_PRIORITY = 0
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.P)
+    private fun applyDynamics(dp: DynamicsProcessing, curve: AudioEnhanceMath.PresetCurve, active: Boolean) {
+        val plan = DynamicsProcessingMath.plan(curve)
+        if (!active || !plan.active) {
+            // Bypass the whole pipeline instead of disabling individual MBC bands (which would mute them).
+            dp.enabled = false
+            return
+        }
+        dp.setInputGainAllChannelsTo(plan.inputGainDb)
+        DynamicsProcessingMath.PRE_EQ_CUTOFFS_HZ.forEachIndexed { i, cutoff ->
+            dp.setPreEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, cutoff, plan.preEqGainsDb[i]))
+        }
+        dp.setPostEqBandAllChannelsTo(
+            0,
+            DynamicsProcessing.EqBand(true, DynamicsProcessingMath.POST_EQ_CUTOFF_HZ, plan.postEqGainDb)
+        )
+        dp.enabled = true
     }
 }
 

@@ -175,4 +175,67 @@ class AudioEnhancerEngineTest {
         engine.release()
         assertFalse(engine.isHardwareAttached)
     }
+
+    @Test
+    fun dynamicsProcessingPlanUsesHeadroomBassShapeAndLimiterCeiling() {
+        val bass = DynamicsProcessingMath.plan(
+            AudioEnhanceMath.resolve(AudioEnhanceMath.configForPreset(AudioEnhancePreset.BASS_VAULT))
+        )
+        assertTrue(bass.active)
+        assertTrue("input gain must add headroom", bass.inputGainDb in -3f..-2f)
+        assertEquals(listOf(45f, 90f, 180f, 1000f, 8000f), DynamicsProcessingMath.PRE_EQ_CUTOFFS_HZ)
+        assertEquals(5, bass.preEqGainsDb.size)
+        bass.preEqGainsDb.forEach { assertTrue(it in -12f..12f) }
+        assertTrue("bass shape lifts the lowest band most", bass.preEqGainsDb[0] > bass.preEqGainsDb[3])
+        assertTrue(bass.limiterThresholdDb in -1.0f..-0.5f)
+
+        // Every preset plan stays bounded.
+        for (preset in AudioEnhancePreset.entries) {
+            val plan = DynamicsProcessingMath.plan(AudioEnhanceMath.resolve(AudioEnhanceMath.configForPreset(preset)))
+            assertTrue(plan.inputGainDb <= 0f)
+            plan.preEqGainsDb.forEach { assertTrue(!it.isNaN() && it in -12f..12f) }
+        }
+    }
+
+    @Test
+    fun dynamicsProcessingPlanIsBypassedForFlatAndDisabled() {
+        val flat = DynamicsProcessingMath.plan(
+            AudioEnhanceMath.resolve(AudioEnhanceMath.configForPreset(AudioEnhancePreset.FLAT, enabled = true))
+        )
+        assertFalse(flat.active)
+        assertEquals(0f, flat.inputGainDb, eps)
+        assertEquals(List(5) { 0f }, flat.preEqGainsDb)
+
+        val disabled = DynamicsProcessingMath.plan(
+            AudioEnhanceMath.resolve(AudioEnhanceMath.configForPreset(AudioEnhancePreset.CONCERT_HALL, enabled = false))
+        )
+        assertFalse(disabled.active)
+    }
+
+    @Test
+    fun dynamicsProcessingMbcBandsAreConfiguredEnabledAndOrdered() {
+        assertEquals(3, DynamicsProcessingMath.MBC_CUTOFFS_HZ.size)
+        assertTrue(DynamicsProcessingMath.MBC_CUTOFFS_HZ.zipWithNext().all { (a, b) -> a < b })
+        assertEquals(0, DynamicsProcessingMath.LIMITER_LINK_GROUP)
+        assertTrue(DynamicsProcessingMath.LIMITER_RATIO in 10f..20f)
+    }
+
+    @Test
+    fun resetTargetIsFlatPreset() {
+        val reset = AudioEnhanceMath.configForPreset(AudioEnhancePreset.FLAT, enabled = true)
+        assertEquals(AudioEnhancePreset.FLAT, reset.preset)
+        assertTrue(reset.enabled)
+        assertTrue(AudioEnhanceMath.isIdentity(AudioEnhanceMath.resolve(reset)))
+    }
+
+    @Test
+    fun reattachingToSameInvalidOrUnsupportedSessionStaysSafe() {
+        val engine = AudioEnhancerEngine()
+        engine.attachToSession(7)
+        engine.attachToSession(7)
+        assertEquals(engine.isHardwareAttached, engine.attachedSession == 7)
+        engine.release()
+        assertEquals(0, engine.attachedSession)
+        assertFalse(engine.isDynamicsProcessingActive)
+    }
 }

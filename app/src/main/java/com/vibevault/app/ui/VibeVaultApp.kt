@@ -85,7 +85,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.DisposableEffect
 import com.vibevault.app.core.entitlement.EntitlementManager
-import com.vibevault.app.core.entitlement.SharedPreferencesEntitlementStore
 import com.vibevault.app.core.entitlement.DownloadEligibility
 import com.vibevault.app.core.entitlement.SubscriptionTier
 import com.vibevault.app.core.entitlement.PlayerDownloadAction
@@ -346,9 +345,10 @@ fun VibeVaultApp(container: AppContainer) {
     var agentMemory by remember { mutableStateOf(agentMemoryStore.loadActive()) }
 
     // ---- VibeVault Pro entitlements (Admin free access, Pro bundle, QA tier preview) ----
-    val entitlementManager = remember(appContext) {
-        EntitlementManager(SharedPreferencesEntitlementStore(appContext))
-    }
+    // Shared with PlayBillingManager so Google Play purchases update the same observable state.
+    val entitlementManager = container.entitlementManager
+    val playBillingManager = container.playBillingManager
+    val billingStatus by playBillingManager.status.collectAsStateWithLifecycle()
     val entitlementState by entitlementManager.state.collectAsStateWithLifecycle()
     var showProSheet by remember { mutableStateOf(false) }
     // The owner's own device defaults to Admin free access until another (non-admin) account connects.
@@ -939,6 +939,13 @@ fun VibeVaultApp(container: AppContainer) {
         if (showProSheet) {
             VibeVaultProSheet(
                 state = entitlementState,
+                billingStatusMessage = billingStatus.message,
+                onSubscribePro = {
+                    val hostActivity = generateSequence(appContext) { (it as? android.content.ContextWrapper)?.baseContext }
+                        .filterIsInstance<android.app.Activity>()
+                        .firstOrNull()
+                    playBillingManager.launchProPurchase(hostActivity)
+                },
                 onDismiss = { showProSheet = false },
                 onSelectQaOverride = { entitlementManager.setQaOverride(it) },
                 onClearQaOverride = { entitlementManager.clearQaOverride() }

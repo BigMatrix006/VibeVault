@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -88,13 +89,13 @@ private val PRO_FEATURES = listOf(
     ProFeature(Icons.Default.HighQuality, "Video Enhancement v2", "AGSL sharpening, filmic HDR, adaptive light"),
     ProFeature(Icons.Default.GraphicEq, "Audio Enhancement & EQ", "Bass boost, clarity, and night mode"),
     ProFeature(Icons.Default.SmartToy, "AI Agent Pro", "Deeper personal memory and smart mixes"),
-    ProFeature(Icons.Default.WorkspacePremium, "YouTube Premium Partner Offline", "Official offline playback inside YouTube")
+    ProFeature(Icons.Default.WorkspacePremium, "YouTube Premium (sold separately)", "Official offline playback, only inside YouTube")
 )
 
 private data class QaOption(val override: QaTierOverride, val label: String)
 
 private val QA_OPTIONS = listOf(
-    QaOption(QaTierOverride.SIMULATE_ADMIN, "Admin (Free)"),
+    QaOption(QaTierOverride.SIMULATE_ADMIN, "Admin"),
     QaOption(QaTierOverride.SIMULATE_SUBSCRIBED, "Subscribed"),
     QaOption(QaTierOverride.SIMULATE_FREE, "Free")
 )
@@ -107,7 +108,9 @@ private val QA_OPTIONS = listOf(
  * @param onSelectQaOverride called when the owner taps a QA preview pill.
  * @param onClearQaOverride called when the owner taps "Reset to real account".
  * @param onOpenYouTubePremium called by the partner button; defaults to opening [YOUTUBE_PREMIUM_URL].
- * @param isDebugBuild shows the QA switcher on debug builds even for non-admin accounts.
+ * @param isDebugBuild the QA tier preview switcher is shown only on debug builds.
+ * @param billingStatusMessage status line from Google Play Billing (connection, product availability, purchase state).
+ * @param onSubscribePro launches the Google Play Billing purchase flow for VibeVault Pro.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -117,12 +120,14 @@ fun VibeVaultProSheet(
     onSelectQaOverride: (QaTierOverride) -> Unit,
     onClearQaOverride: () -> Unit,
     onOpenYouTubePremium: (() -> Unit)? = null,
-    isDebugBuild: Boolean = BuildConfig.DEBUG
+    isDebugBuild: Boolean = BuildConfig.DEBUG,
+    billingStatusMessage: String? = null,
+    onSubscribePro: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val openPremium: () -> Unit = onOpenYouTubePremium ?: { openYouTubePremium(context) }
-    val showQaSwitcher = state.isAdmin || isDebugBuild
+    val showQaSwitcher = isDebugBuild
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -184,7 +189,7 @@ fun VibeVaultProSheet(
             // Current status badge
             StatusBadge(state)
 
-            // Single-price co-subscription bundle card
+            // VibeVault Pro card (honest copy: VibeVault Pro is separate from YouTube Premium)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -213,7 +218,7 @@ fun VibeVaultProSheet(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "One checkout, both benefits",
+                        text = "VibeVault Pro",
                         style = MaterialTheme.typography.titleMedium.copy(brush = VibeBrushes.motherOfPearlTextBrush),
                         maxLines = 1,
                         softWrap = false,
@@ -221,7 +226,7 @@ fun VibeVaultProSheet(
                     )
                 }
                 Text(
-                    text = "Watch online free forever. Upgrade once for VibeVault Pro + YouTube Premium Offline — one checkout, both benefits.",
+                    text = "Watch online free forever. VibeVault Pro unlocks your personal Offline Vault, Video Enhancement v2, and Audio EQ. YouTube Premium is a separate subscription sold by YouTube.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = VibeColors.PlatinumMid
                 )
@@ -241,11 +246,11 @@ fun VibeVaultProSheet(
                 }
             }
 
-            // Primary action — always live: opens the official YouTube Premium partner page.
+            // Primary action — VibeVault Pro via Google Play Billing.
             Button(
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    openPremium()
+                    onSubscribePro?.invoke()
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -266,9 +271,9 @@ fun VibeVaultProSheet(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = when (state.effectiveTier) {
-                        SubscriptionTier.FREE -> "Get the Pro + YouTube Premium Bundle"
-                        SubscriptionTier.PRO_BUNDLE -> "Manage YouTube Premium"
-                        SubscriptionTier.ADMIN_FREE -> "Open YouTube Premium (Partner)"
+                        SubscriptionTier.FREE -> "Get VibeVault Pro"
+                        SubscriptionTier.PRO_BUNDLE -> "VibeVault Pro • Active"
+                        SubscriptionTier.ADMIN_FREE -> "Admin Free • All Access Unlocked"
                     },
                     style = MaterialTheme.typography.labelLarge.copy(brush = VibeBrushes.motherOfPearlTextBrush),
                     maxLines = 1,
@@ -276,8 +281,50 @@ fun VibeVaultProSheet(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            if (!billingStatusMessage.isNullOrBlank() && state.effectiveTier == SubscriptionTier.FREE) {
+                Text(
+                    text = billingStatusMessage,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VibeColors.PlatinumMid,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            // Separate, neutral link to YouTube Premium (not a VibeVault checkout).
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .border(0.8.dp, VibeBrushes.brushedPlatinumBorder(0.45f), RoundedCornerShape(22.dp))
+                    .clickable(role = Role.Button) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        openPremium()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = null,
+                        tint = VibeColors.PlatinumBright,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Open YouTube Premium",
+                        style = MaterialTheme.typography.labelLarge.copy(brush = VibeBrushes.platinumTextBrush),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
             Text(
-                text = "YouTube videos play offline only through official YouTube Premium. VibeVault never downloads YouTube streams.",
+                text = "YouTube videos play offline only through official YouTube Premium, where available. VibeVault never downloads YouTube streams.",
                 style = MaterialTheme.typography.labelSmall,
                 color = VibeColors.PlatinumSlate,
                 textAlign = TextAlign.Center,
@@ -322,6 +369,7 @@ private fun StatusBadge(state: EntitlementState) {
             text = state.badgeLabel,
             style = MaterialTheme.typography.labelLarge.copy(brush = VibeBrushes.motherOfPearlTextBrush),
             maxLines = 1,
+            modifier = Modifier.weight(1f, fill = false),
             softWrap = false,
             overflow = TextOverflow.Ellipsis
         )
@@ -481,11 +529,7 @@ private fun QaPreviewSwitcher(
                     .height(40.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .border(0.7.dp, VibeBrushes.brushedPlatinumBorder(0.4f), RoundedCornerShape(20.dp))
-                    .selectable(
-                        selected = false,
-                        role = Role.Button,
-                        onClick = onClearQaOverride
-                    ),
+                    .clickable(role = Role.Button, onClick = onClearQaOverride),
                 contentAlignment = Alignment.Center
             ) {
                 Text(

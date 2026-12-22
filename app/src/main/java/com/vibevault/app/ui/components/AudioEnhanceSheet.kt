@@ -246,7 +246,7 @@ fun AudioEnhanceSheet(
                     )
                     AudioResetPill(onReset = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onConfigChange(AudioEnhanceConfig(enabled = safe.enabled))
+                        onConfigChange(AudioEnhanceMath.configForPreset(AudioEnhancePreset.FLAT, enabled = safe.enabled))
                     })
                 }
                 AudioEnhanceMath.BAND_LABELS.forEachIndexed { index, label ->
@@ -319,9 +319,8 @@ private fun AudioStatusBadge(isHardwareAttached: Boolean, enabled: Boolean) {
             style = if (live) {
                 MaterialTheme.typography.labelMedium.copy(brush = VibeBrushes.motherOfPearlTextBrush)
             } else {
-                MaterialTheme.typography.labelMedium
+                MaterialTheme.typography.labelMedium.copy(color = VibeColors.PlatinumMid)
             },
-            color = VibeColors.PlatinumMid,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis
@@ -337,6 +336,7 @@ private fun AudioPresetPill(label: String, selected: Boolean, onSelect: () -> Un
         color = VibeColors.OnyxMid,
         modifier = Modifier
             .height(40.dp)
+            .clip(shape)
             .border(
                 width = if (selected) 1.2.dp else 0.8.dp,
                 brush = if (selected) VibeBrushes.motherOfPearlInlay(0.9f) else VibeBrushes.brushedPlatinumBorder(0.38f),
@@ -359,9 +359,8 @@ private fun AudioPresetPill(label: String, selected: Boolean, onSelect: () -> Un
                 style = if (selected) {
                     MaterialTheme.typography.labelLarge.copy(brush = VibeBrushes.motherOfPearlTextBrush)
                 } else {
-                    MaterialTheme.typography.labelLarge
+                    MaterialTheme.typography.labelLarge.copy(color = VibeColors.PlatinumMid)
                 },
-                color = VibeColors.PlatinumMid,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis
@@ -378,12 +377,12 @@ private fun AudioResetPill(onReset: () -> Unit) {
         shape = shape,
         color = VibeColors.OnyxMid,
         modifier = Modifier
-            .height(34.dp)
+            .height(40.dp)
             .border(0.8.dp, VibeBrushes.brushedPlatinumBorder(0.5f), shape)
     ) {
         Row(
             modifier = Modifier
-                .height(34.dp)
+                .height(40.dp)
                 .background(VibeColors.SmokedGlass.copy(alpha = 0.65f))
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,

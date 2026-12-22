@@ -179,13 +179,19 @@ class OnboardingManager(private val store: OnboardingStore) {
         return memoryStore.updateActive { mem ->
             val moods = mergeDistinct(p.preferredMoods, mem.favoriteMoods).take(MAX_SEEDED_MOODS)
             val queries = mergeDistinct(greeting.starterQueries, mem.recentQueries).take(MAX_SEEDED_QUERIES)
-            val facts = mem.rememberedFacts.toMutableList()
+            // Replay / re-seed: drop previously seeded onboarding facts (matched by prefix) so a new
+            // onboarding run replaces them instead of appending conflicting duplicates.
+            val facts = mem.rememberedFacts
+                .filterNot { fact -> ONBOARDING_FACT_PREFIXES.any { fact.startsWith(it, ignoreCase = true) } }
+                .filterNot { it.equals(ADMIRA_EDITION_FACT, ignoreCase = true) }
+                .toMutableList()
             fun addFact(fact: String) {
                 if (facts.none { it.equals(fact, ignoreCase = true) }) facts += fact
             }
-            if (p.displayName.isNotEmpty()) addFact("Listener's name: " + p.displayName)
-            if (p.favoriteGenres.isNotEmpty()) addFact("Favorite genres: " + p.favoriteGenres.joinToString(", "))
-            if (p.preferredMoods.isNotEmpty()) addFact("Preferred moods: " + p.preferredMoods.joinToString(", "))
+            if (p.displayName.isNotEmpty()) addFact(FACT_PREFIX_NAME + p.displayName)
+            if (p.favoriteGenres.isNotEmpty()) addFact(FACT_PREFIX_GENRES + p.favoriteGenres.joinToString(", "))
+            if (p.preferredMoods.isNotEmpty()) addFact(FACT_PREFIX_MOODS + p.preferredMoods.joinToString(", "))
+            // The Admira edition fact is only kept while the saved profile is an Admira edition.
             if (greeting.isAdmiraEdition) addFact(ADMIRA_EDITION_FACT)
             val newProfile = if (mem.profile.isGuest && p.displayName.isNotEmpty()) {
                 mem.profile.copy(displayName = p.displayName)
@@ -202,6 +208,12 @@ class OnboardingManager(private val store: OnboardingStore) {
     companion object {
         const val ADMIRA_NAME = "Admira"
         const val ADMIRA_EDITION_FACT = "Admira's Vault Personalized Edition is active"
+        const val FACT_PREFIX_NAME = "Listener's name: "
+        const val FACT_PREFIX_GENRES = "Favorite genres: "
+        const val FACT_PREFIX_MOODS = "Preferred moods: "
+
+        /** Prefixes of facts written by [seedAgentMemory]; replaced on every re-seed. */
+        val ONBOARDING_FACT_PREFIXES: List<String> = listOf(FACT_PREFIX_NAME, FACT_PREFIX_GENRES, FACT_PREFIX_MOODS)
         const val FALLBACK_QUERY = "trending music hits"
 
         val GENRE_OPTIONS: List<String> = listOf(

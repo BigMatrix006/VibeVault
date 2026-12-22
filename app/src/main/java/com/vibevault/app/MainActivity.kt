@@ -11,6 +11,16 @@ import com.vibevault.app.ui.VibeVaultApp
 import com.vibevault.app.ui.theme.VibeVaultTheme
 
 class MainActivity : ComponentActivity() {
+    override fun onResume() {
+        super.onResume()
+        // Re-check owned Play subscriptions on every resume (purchases can complete outside the app).
+        runCatching {
+            val billing = (application as VibeVaultApplication).container.playBillingManager
+            billing.start()
+            billing.refreshPurchases()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(

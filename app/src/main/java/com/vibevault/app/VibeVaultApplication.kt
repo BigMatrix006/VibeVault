@@ -9,6 +9,9 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.vibevault.app.core.agent.AgentMemoryStore
+import com.vibevault.app.core.billing.PlayBillingManager
+import com.vibevault.app.core.entitlement.EntitlementManager
+import com.vibevault.app.core.entitlement.SharedPreferencesEntitlementStore
 import com.vibevault.app.core.data.OfflineMediaRepository
 import com.vibevault.app.core.location.DeviceRegionResolver
 import com.vibevault.app.core.data.OnlineMusicRepository
@@ -43,6 +46,12 @@ class AppContainer(context: Context) {
     val agentMemoryStore = AgentMemoryStore(appContext)
     /** Zero-permission country/city detection (carrier/SIM ISO, locale, time zone). */
     val deviceRegion = DeviceRegionResolver.resolve(appContext)
+    /** Shared entitlement state (Admin Free, Pro, QA preview) used by UI and Play Billing. */
+    val entitlementManager = EntitlementManager(SharedPreferencesEntitlementStore(appContext))
+
+    /** Google Play Billing 9.2.1 for VibeVault Pro; fails soft on sideloaded / unconfigured installs. */
+    val playBillingManager = PlayBillingManager(appContext, entitlementManager)
+
     val playbackController = PlaybackController(repository).apply {
         restoreVideoEnhancement(com.vibevault.app.core.playback.VideoEnhancementPrefs.load(prefs))
         setVideoEnhancementPersistence { cfg ->
@@ -68,6 +77,39 @@ class VibeVaultApplication : Application(), ImageLoaderFactory {
         super.onCreate()
         container = AppContainer(this)
         preWarmNetworkConnections()
+        runCatching { container.playBillingManager.start() }
+        warmUpYouTubeWebView()
+    }
+
+    /**
+     * ToS-compliant YouTube IFrame cold-start warmup: asynchronously starts Chromium for the WebView
+     * provider off the critical path, then preconnects the default WebView profile to youtube.com
+     * (DNS + TLS only). Feature-gated and fully guarded; unsupported WebView providers are a no-op.
+     */
+    private fun warmUpYouTubeWebView() {
+        runCatching {
+            val config = androidx.webkit.WebViewStartUpConfig.Builder(java.util.concurrent.Executors.newSingleThreadExecutor()).build()
+            androidx.webkit.WebViewCompat.startUpWebView(
+                this,
+                config,
+                object : androidx.webkit.WebViewCompat.WebViewStartUpCallback {
+                    override fun onSuccess(result: androidx.webkit.WebViewStartUpResult) {
+                        preconnectYouTubeProfile()
+                    }
+                }
+            )
+        }
+    }
+
+    private fun preconnectYouTubeProfile() {
+        runCatching {
+            if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.MULTI_PROFILE)) return
+            val profile = androidx.webkit.ProfileStore.getInstance()
+                .getProfile(androidx.webkit.Profile.DEFAULT_PROFILE_NAME) ?: return
+            if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.PRECONNECT)) {
+                profile.preconnect(YOUTUBE_PRECONNECT_ORIGIN)
+            }
+        }
     }
 
     /**
@@ -85,6 +127,7 @@ class VibeVaultApplication : Application(), ImageLoaderFactory {
     }
 
     companion object {
+        const val YOUTUBE_PRECONNECT_ORIGIN = "https://www.youtube.com"
         const val IMAGE_MEMORY_CACHE_PERCENT = 0.25
         const val IMAGE_DISK_CACHE_BYTES = 100L * 1024L * 1024L
         const val IMAGE_DISK_CACHE_DIR = "image_cache"

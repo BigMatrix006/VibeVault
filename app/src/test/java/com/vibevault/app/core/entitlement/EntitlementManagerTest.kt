@@ -24,7 +24,7 @@ class EntitlementManagerTest {
 
     @Test
     fun ownerAccountNames_areRecognizedAsAdmin_caseAndHandleInsensitive() {
-        listOf("Big Matrix", "Nikson", "Nikson Kodra", "Nick G", "Admin").forEach { name ->
+        listOf("Big Matrix", "Nikson", "Nikson Kodra", "Nick G").forEach { name ->
             assertTrue(name, EntitlementManager.isAdminIdentity(name))
         }
         assertTrue(EntitlementManager.isAdminIdentity("  big   matrix "))
@@ -35,7 +35,7 @@ class EntitlementManagerTest {
 
     @Test
     fun nonOwnerAccounts_areNotAdmin() {
-        listOf(null, "", "Guest", "Admira", "Niksonova", "Administrator", "Matrix", "Big").forEach { name ->
+        listOf(null, "", "Guest", "Admira", "Niksonova", "Administrator", "Admin", "admin", "Matrix", "Big").forEach { name ->
             assertFalse(name ?: "null", EntitlementManager.isAdminIdentity(name))
         }
     }
@@ -97,8 +97,10 @@ class EntitlementManagerTest {
     @Test
     fun adminFlag_canBeRevoked() {
         val m = manager()
-        m.recognizeAccount("Admin")
+        m.recognizeAccount("Nikson")
+        m.setQaOverride(QaTierOverride.SIMULATE_SUBSCRIBED)
         m.setAdminFlag(false)
+        assertEquals(QaTierOverride.NONE, m.currentState().qaOverride)
         assertEquals(SubscriptionTier.FREE, m.currentState().effectiveTier)
     }
 
@@ -232,7 +234,11 @@ class EntitlementManagerTest {
             assertFalse(text.contains("googlevideo"))
         }
         assertTrue(sheet.contains("YOUTUBE_PREMIUM_URL"))
-        assertTrue(sheet.contains("one checkout, both benefits"))
+        // Compliance: never claim a unified VibeVault + YouTube Premium checkout.
+        assertFalse(sheet.contains("one checkout, both benefits"))
+        assertFalse(sheet.contains("Pro + YouTube Premium Bundle"))
+        assertTrue(sheet.contains("Get VibeVault Pro"))
+        assertTrue(sheet.contains("Open YouTube Premium"))
         assertTrue(sheet.contains("Owner / QA Preview"))
     }
 }

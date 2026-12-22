@@ -51,9 +51,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -120,25 +120,28 @@ fun OnboardingOverlay(
         onFinished(saved, greeting.primaryQuery)
     }
 
-    BackHandler(enabled = true) {
-        if (step > 0) step -= 1 else finish(skipped = true)
+    // Step 0: let the system handle back (leave the app) instead of permanently completing onboarding.
+    BackHandler(enabled = step > 0) {
+        step -= 1
     }
-
-    val backdrop = Brush.radialGradient(
-        colors = listOf(
-            VibeColors.Emerald.copy(alpha = 0.16f),
-            VibeColors.OnyxMid,
-            VibeColors.OnyxDeep
-        ),
-        center = Offset(Float.POSITIVE_INFINITY / 2f, 0f),
-        radius = 1400f
-    )
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(VibeColors.OnyxDeep)
-            .background(backdrop)
+            // Radial Emerald glow anchored at top-center, computed from the real layout size.
+            .drawWithCache {
+                val backdrop = Brush.radialGradient(
+                    colors = listOf(
+                        VibeColors.Emerald.copy(alpha = 0.16f),
+                        VibeColors.OnyxMid,
+                        VibeColors.OnyxDeep
+                    ),
+                    center = Offset(size.width / 2f, 0f),
+                    radius = 1400f
+                )
+                onDrawBehind { drawRect(backdrop) }
+            }
             // Swallow touches so nothing underneath the overlay is tapped.
             .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { focusManager.clearFocus() }
     ) {
@@ -172,11 +175,19 @@ fun OnboardingOverlay(
                                 if (!value.trim().equals(OnboardingManager.ADMIRA_NAME, ignoreCase = true)) admiraGift = false
                             },
                             onAdmiraGift = {
-                                val gift = OnboardingManager.admiraGiftProfile()
-                                name = gift.displayName
-                                admiraGift = true
-                                if (genres.isEmpty()) genres = gift.favoriteGenres
-                                if (moods.isEmpty()) moods = gift.preferredMoods
+                                val active = admiraGift ||
+                                    name.trim().equals(OnboardingManager.ADMIRA_NAME, ignoreCase = true)
+                                if (active) {
+                                    // Second tap toggles Admira's Vault Gift Mode back off.
+                                    admiraGift = false
+                                    if (name.trim().equals(OnboardingManager.ADMIRA_NAME, ignoreCase = true)) name = ""
+                                } else {
+                                    val gift = OnboardingManager.admiraGiftProfile()
+                                    name = gift.displayName
+                                    admiraGift = true
+                                    if (genres.isEmpty()) genres = gift.favoriteGenres
+                                    if (moods.isEmpty()) moods = gift.preferredMoods
+                                }
                                 focusManager.clearFocus()
                             },
                             onDone = {
@@ -460,14 +471,14 @@ private fun RareMaterialsChip(label: String, selected: Boolean, onClick: () -> U
             Icon(
                 imageVector = Icons.Filled.Check,
                 contentDescription = null,
-                tint = Color(0xFF04140A),
+                tint = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.size(16.dp)
             )
             Spacer(Modifier.width(6.dp))
         }
         Text(
             text = label,
-            color = if (selected) Color(0xFF04140A) else VibeColors.PlatinumMid,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary else VibeColors.PlatinumMid,
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
             softWrap = false,
@@ -508,7 +519,7 @@ private fun OnboardingPrimaryButton(label: String, onClick: () -> Unit) {
         shape = RoundedCornerShape(27.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = VibeColors.Emerald,
-            contentColor = Color(0xFF04140A)
+            contentColor = MaterialTheme.colorScheme.onPrimary
         )
     ) {
         Text(

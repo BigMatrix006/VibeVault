@@ -438,7 +438,15 @@ fun YouTubePlayerOverlay(
                     ambientLux = ambientLight.lux,
                     modifier = Modifier.fillMaxSize()
                 )
+            } else if (track.isOfflineAudio) {
+                OfflineMp3VisualSurface(
+                    track = track,
+                    playbackState = playbackState,
+                    isExpanded = isExpanded,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
+            // Before/After compare cue: its own independent block so the offline video/audio chain above stays intact.
             if (isExpanded && enhancementActive && playbackState.videoEnhancement.compareOriginal) {
                 val split = playbackState.videoEnhancement.splitPosition
                 val cueLabel = if (split in 0.01f..0.99f) "ORIGINAL  |  ENHANCED" else "ORIGINAL"
@@ -460,13 +468,6 @@ fun YouTubePlayerOverlay(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
-            } else if (track.isOfflineAudio) {
-                OfflineMp3VisualSurface(
-                    track = track,
-                    playbackState = playbackState,
-                    isExpanded = isExpanded,
-                    modifier = Modifier.fillMaxSize()
-                )
             }
         }
 

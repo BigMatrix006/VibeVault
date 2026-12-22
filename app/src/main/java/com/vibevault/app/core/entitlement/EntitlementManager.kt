@@ -140,7 +140,11 @@ class EntitlementManager(private val store: EntitlementStore) {
     /** Explicitly grants or revokes the persisted admin flag. */
     fun setAdminFlag(enabled: Boolean) {
         store.adminFlag = enabled
-        if (!enabled) accountRecognizedAsAdmin = false
+        if (!enabled) {
+            accountRecognizedAsAdmin = false
+            // Never leave a release build trapped in a simulated QA tier once the admin flag is revoked.
+            store.qaOverride = QaTierOverride.NONE
+        }
         refresh()
     }
 
@@ -175,8 +179,7 @@ class EntitlementManager(private val store: EntitlementStore) {
             "Big Matrix",
             "Nikson",
             "Nikson Kodra",
-            "Nick G",
-            "Admin"
+            "Nick G"
         )
 
         const val BADGE_ADMIN = "ADMIN • ALL ACCESS FREE"
