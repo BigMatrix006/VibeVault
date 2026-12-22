@@ -8,6 +8,7 @@ import coil.request.ImageRequest
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import com.vibevault.app.core.data.OfflineMediaRepository
 import com.vibevault.app.core.data.OnlineMusicRepository
 import com.vibevault.app.core.data.local.VibeVaultDatabase
 import com.vibevault.app.core.network.NetworkClientFactory
@@ -36,6 +37,7 @@ class AppContainer(context: Context) {
         }
     )
     val repository = OnlineMusicRepository(database.dao(), youtubeClient)
+    val offlineMediaRepository = OfflineMediaRepository(appContext, database.dao(), httpClient)
     val playbackController = PlaybackController(repository).apply {
         setThumbnailPreloader { url ->
             Coil.imageLoader(appContext).enqueue(

@@ -1,7 +1,8 @@
 package com.vibevault.app.core.model
 
 enum class PlaybackMode {
-    VIDEO
+    VIDEO,
+    AUDIO
 }
 
 /**

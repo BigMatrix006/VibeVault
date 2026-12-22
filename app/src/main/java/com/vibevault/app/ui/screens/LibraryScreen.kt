@@ -7,6 +7,25 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.OfflinePin
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import coil.compose.AsyncImage
+import com.vibevault.app.core.data.OfflineDownloadProgress
+import com.vibevault.app.core.data.OfflineUrlValidator
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,6 +88,7 @@ import com.vibevault.app.ui.theme.VibeColors
 private enum class VaultTab(val label: String) {
     MOOD_VAULTS("Mood Vaults"),
     VAULTED_VIBES("Vaulted Vibes"),
+    OFFLINE("Offline"),
     HISTORY("History")
 }
 
@@ -89,12 +109,38 @@ fun LibraryScreen(
     onRemoveTrackFromPlaylist: (Long, String) -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
     onToggleLike: (Track) -> Unit,
-    onAddToPlaylist: (Track) -> Unit
+    onAddToPlaylist: (Track) -> Unit,
+    offlineTracks: List<Track> = emptyList(),
+    downloadProgress: OfflineDownloadProgress = OfflineDownloadProgress(),
+    fileSizeProvider: (Track) -> Long = { 0L },
+    onImportOfflineFiles: () -> Unit = {},
+    onDownloadDirectUrl: (String) -> Unit = {},
+    onDismissDownloadError: () -> Unit = {},
+    onAddOfflineToQueue: (Track) -> Unit = {},
+    onDeleteOfflineTrack: (Track) -> Unit = {},
+    openOfflineTabTick: Int = 0
 ) {
     var activeTab by remember { mutableStateOf(VaultTab.MOOD_VAULTS) }
+    var showDirectUrlSheet by remember { mutableStateOf(false) }
+    LaunchedEffect(openOfflineTabTick) {
+        if (openOfflineTabTick > 0) activeTab = VaultTab.OFFLINE
+    }
     var showCreateDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
     var vaultFilterQuery by remember { mutableStateOf("") }
+
+    if (showDirectUrlSheet) {
+        DirectUrlDownloadSheet(
+            downloadProgress = downloadProgress,
+            onDownload = { url ->
+                onDownloadDirectUrl(url)
+            },
+            onDismiss = {
+                onDismissDownloadError()
+                showDirectUrlSheet = false
+            }
+        )
+    }
 
     if (showCreateDialog) {
         AlertDialog(
@@ -371,6 +417,13 @@ fun LibraryScreen(
                 modifier = Modifier.weight(1f)
             )
             VaultStatPill(
+                count = offlineTracks.size,
+                label = "Offline",
+                selected = activeTab == VaultTab.OFFLINE,
+                onClick = { activeTab = VaultTab.OFFLINE },
+                modifier = Modifier.weight(1f)
+            )
+            VaultStatPill(
                 count = recentTracks.size,
                 label = "History",
                 selected = activeTab == VaultTab.HISTORY,
@@ -382,6 +435,7 @@ fun LibraryScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -672,6 +726,23 @@ fun LibraryScreen(
                     }
                 }
 
+                VaultTab.OFFLINE -> {
+                    OfflineDownloadsTab(
+                        offlineTracks = offlineTracks,
+                        downloadProgress = downloadProgress,
+                        currentTrackId = currentTrackId,
+                        isPlaying = isPlaying,
+                        bottomSpacer = bottomSpacer,
+                        fileSizeProvider = fileSizeProvider,
+                        onImportFiles = onImportOfflineFiles,
+                        onOpenDownloadSheet = { showDirectUrlSheet = true },
+                        onDismissError = onDismissDownloadError,
+                        onPlayTrack = { track -> onPlayTrack(track, offlineTracks) },
+                        onAddToQueue = onAddOfflineToQueue,
+                        onDeleteTrack = onDeleteOfflineTrack
+                    )
+                }
+
                 VaultTab.HISTORY -> {
                     if (recentTracks.isEmpty()) {
                         Box(
@@ -791,4 +862,454 @@ private fun VaultInlineFilterField(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
     )
+}
+
+
+@Composable
+private fun OfflineDownloadsTab(
+    offlineTracks: List<Track>,
+    downloadProgress: OfflineDownloadProgress,
+    currentTrackId: String?,
+    isPlaying: Boolean,
+    bottomSpacer: Dp,
+    fileSizeProvider: (Track) -> Long,
+    onImportFiles: () -> Unit,
+    onOpenDownloadSheet: () -> Unit,
+    onDismissError: () -> Unit,
+    onPlayTrack: (Track) -> Unit,
+    onAddToQueue: (Track) -> Unit,
+    onDeleteTrack: (Track) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Rare Materials action bar: Import MP3/MP4 + Download Direct URL
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Button(
+                onClick = onImportFiles,
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = VibeColors.Emerald,
+                    contentColor = Color.Black
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.FileOpen,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Import MP3/MP4",
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            OutlinedButton(
+                onClick = onOpenDownloadSheet,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.CloudDownload,
+                    contentDescription = null,
+                    tint = VibeColors.PlatinumBright,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Download URL",
+                    color = VibeColors.PlatinumBright,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        if (downloadProgress.isDownloading) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = VibeColors.SmokedGlass,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .border(0.75.dp, VibeBrushes.brushedPlatinumBorder(0.45f), RoundedCornerShape(14.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Downloading " + downloadProgress.fileName,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = VibeColors.PlatinumBright,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = OfflineUrlValidator.formatFileSize(downloadProgress.bytesDownloaded),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = VibeColors.EmeraldGlow,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    if (downloadProgress.progress >= 0f) {
+                        LinearProgressIndicator(
+                            progress = { downloadProgress.progress.coerceIn(0f, 1f) },
+                            color = VibeColors.EmeraldGlow,
+                            trackColor = VibeColors.OnyxMid,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            color = VibeColors.EmeraldGlow,
+                            trackColor = VibeColors.OnyxMid,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        }
+
+        downloadProgress.errorMessage?.let { err ->
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = VibeColors.SmokedGlass,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .border(0.75.dp, VibeColors.YouTubeCrimson.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VibeColors.PlatinumBright,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onDismissError) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Dismiss error",
+                            tint = VibeColors.TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (offlineTracks.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 28.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.OfflinePin,
+                        contentDescription = null,
+                        tint = VibeColors.EmeraldGlow,
+                        modifier = Modifier.size(44.dp)
+                    )
+                    Text(
+                        text = "Your Offline Library",
+                        style = MaterialTheme.typography.titleMedium.copy(brush = VibeBrushes.platinumTextBrush)
+                    )
+                    Text(
+                        text = "Import MP3 or MP4 files from your device, or download direct HTTPS media links. Offline files mix seamlessly into your YouTube queue and play with zero internet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = VibeColors.TextSecondary
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 6.dp,
+                    bottom = bottomSpacer + 16.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(offlineTracks, key = { "offline_${it.id}" }) { track ->
+                    OfflineTrackRow(
+                        track = track,
+                        isCurrent = track.id == currentTrackId,
+                        isPlaying = isPlaying && track.id == currentTrackId,
+                        fileSizeBytes = fileSizeProvider(track),
+                        onClick = { onPlayTrack(track) },
+                        onAddToQueue = { onAddToQueue(track) },
+                        onDelete = { onDeleteTrack(track) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfflineTrackRow(
+    track: Track,
+    isCurrent: Boolean,
+    isPlaying: Boolean,
+    fileSizeBytes: Long,
+    onClick: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val borderBrush = if (isCurrent) {
+        VibeBrushes.motherOfPearlInlay(0.75f)
+    } else {
+        VibeBrushes.brushedPlatinumBorder(0.35f)
+    }
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = VibeColors.SmokedGlass,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .border(0.8.dp, borderBrush, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(VibeColors.OnyxMid),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!track.artworkUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = track.artworkUrl,
+                        contentDescription = track.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (track.isOfflineVideo) Icons.Default.Movie else Icons.Default.AudioFile,
+                        contentDescription = null,
+                        tint = VibeColors.EmeraldGlow,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (isCurrent) VibeColors.EmeraldGlow else VibeColors.PlatinumBright,
+                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (track.isOfflineVideo) {
+                            VibeColors.Emerald.copy(alpha = 0.22f)
+                        } else {
+                            VibeColors.OnyxDeep
+                        },
+                        modifier = Modifier.border(
+                            0.6.dp,
+                            if (track.isOfflineVideo) VibeColors.EmeraldGlow.copy(alpha = 0.7f)
+                            else VibeColors.PlatinumSlate.copy(alpha = 0.45f),
+                            RoundedCornerShape(6.dp)
+                        )
+                    ) {
+                        Text(
+                            text = track.offlineFormatLabel ?: "OFFLINE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (track.isOfflineVideo) VibeColors.EmeraldGlow else VibeColors.PlatinumBright,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    val sizeText = if (fileSizeBytes > 0L) OfflineUrlValidator.formatFileSize(fileSizeBytes) else ""
+                    val subtitle = buildString {
+                        append(track.artist)
+                        if (sizeText.isNotEmpty()) {
+                            append(" • ")
+                            append(sizeText)
+                        }
+                        if (isPlaying) append(" • Playing")
+                    }
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VibeColors.TextSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            IconButton(onClick = onAddToQueue) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                    contentDescription = "Add to Queue",
+                    tint = VibeColors.PlatinumBright,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            IconButton(onClick = onDelete) {
+                Icon(
+                    imageVector = Icons.Default.DeleteOutline,
+                    contentDescription = "Delete Offline File",
+                    tint = VibeColors.TextSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DirectUrlDownloadSheet(
+    downloadProgress: OfflineDownloadProgress,
+    onDownload: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var urlInput by remember { mutableStateOf("") }
+    var localError by remember { mutableStateOf<String?>(null) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = VibeColors.OnyxDeep,
+        contentColor = VibeColors.PlatinumBright
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(Icons.Default.CloudDownload, contentDescription = null, tint = VibeColors.EmeraldGlow)
+                Text(
+                    text = "Download Direct MP3 / MP4",
+                    style = MaterialTheme.typography.titleLarge.copy(brush = VibeBrushes.platinumTextBrush),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = "Paste a direct HTTPS .mp3 or .mp4 file link. YouTube videos play online only — use Open in YouTube for official YouTube Premium offline.",
+                style = MaterialTheme.typography.bodySmall,
+                color = VibeColors.TextSecondary
+            )
+            OutlinedTextField(
+                value = urlInput,
+                onValueChange = {
+                    urlInput = it
+                    localError = null
+                },
+                placeholder = { Text("https://example.com/track.mp3", color = VibeColors.TextMuted) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = VibeColors.SmokedGlass,
+                    unfocusedContainerColor = VibeColors.SmokedGlass,
+                    focusedBorderColor = VibeColors.EmeraldGlow,
+                    unfocusedBorderColor = VibeColors.PlatinumSlate.copy(alpha = 0.35f),
+                    focusedTextColor = VibeColors.PlatinumBright,
+                    unfocusedTextColor = VibeColors.PlatinumBright
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+            val errToShow = localError ?: downloadProgress.errorMessage
+            if (!errToShow.isNullOrBlank()) {
+                Text(
+                    text = errToShow,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VibeColors.YouTubeCrimson
+                )
+            }
+            Button(
+                onClick = {
+                    val result = OfflineUrlValidator.validateDirectMediaUrl(urlInput)
+                    if (result is OfflineUrlValidator.ValidationResult.Invalid) {
+                        localError = result.reason
+                    } else {
+                        localError = null
+                        onDownload(urlInput.trim())
+                        onDismiss()
+                    }
+                },
+                enabled = !downloadProgress.isDownloading && urlInput.isNotBlank(),
+                shape = RoundedCornerShape(24.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = VibeColors.Emerald,
+                    contentColor = Color.Black
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Text(
+                    text = if (downloadProgress.isDownloading) "Downloading..." else "Download to Offline Library",
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
 }

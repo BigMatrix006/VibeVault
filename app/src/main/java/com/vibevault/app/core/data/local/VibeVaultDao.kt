@@ -134,4 +134,13 @@ interface VibeVaultDao {
         """
     )
     suspend fun getQueueTracksOnce(): List<TrackEntity>
+
+    @Query("SELECT * FROM tracks WHERE source IN ('OFFLINE_AUDIO', 'OFFLINE_VIDEO') ORDER BY lastPlayedAt DESC, title ASC")
+    fun observeOfflineTracks(): Flow<List<TrackEntity>>
+
+    @Query("DELETE FROM tracks WHERE id = :trackId")
+    suspend fun deleteTrackById(trackId: String)
+
+    @Query("DELETE FROM queue_items WHERE trackId = :trackId")
+    suspend fun removeTrackFromQueue(trackId: String)
 }

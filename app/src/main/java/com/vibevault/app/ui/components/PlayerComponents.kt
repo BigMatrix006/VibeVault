@@ -125,6 +125,7 @@ import com.vibevault.app.core.model.RepeatMode
 import com.vibevault.app.core.model.Track
 import com.vibevault.app.core.model.TrackSource
 import com.vibevault.app.core.model.VideoQuality
+import com.vibevault.app.core.playback.OfflinePlayerBridge
 import com.vibevault.app.core.playback.YouTubePlayerBridge
 import com.vibevault.app.ui.theme.VibeBrushes
 import com.vibevault.app.ui.theme.VibeColors
@@ -146,6 +147,7 @@ fun YouTubePlayerOverlay(
     dynamicColor: Color,
     isLiked: Boolean,
     youtubeBridge: YouTubePlayerBridge,
+    offlineBridge: OfflinePlayerBridge? = null,
     onExpand: () -> Unit,
     onCollapse: () -> Unit,
     onEnterFullScreen: () -> Unit,
@@ -382,6 +384,22 @@ fun YouTubePlayerOverlay(
                         scaleY = fillScale
                     }
             )
+            if (track.isOfflineVideo && offlineBridge != null) {
+                OfflineVideoSurface(
+                    offlineBridge = offlineBridge,
+                    videoEnhancement = playbackState.videoEnhancement,
+                    isExpanded = isExpanded,
+                    fillScale = fillScale,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else if (track.isOfflineAudio) {
+                OfflineMp3VisualSurface(
+                    track = track,
+                    playbackState = playbackState,
+                    isExpanded = isExpanded,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
 
         if (isExpanded) {

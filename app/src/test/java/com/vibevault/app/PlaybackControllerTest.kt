@@ -601,4 +601,7 @@ private class InMemoryDao : VibeVaultDao {
     override suspend fun insertQueueItems(items: List<QueueItemEntity>) { queue = items }
     override fun observeQueueTracks(): Flow<List<TrackEntity>> = MutableStateFlow(emptyList())
     override suspend fun getQueueTracksOnce(): List<TrackEntity> = queue.mapNotNull { tracks.value[it.trackId] }
+    override fun observeOfflineTracks(): Flow<List<TrackEntity>> = MutableStateFlow(emptyList())
+    override suspend fun deleteTrackById(trackId: String) { tracks.value = tracks.value - trackId }
+    override suspend fun removeTrackFromQueue(trackId: String) = Unit
 }

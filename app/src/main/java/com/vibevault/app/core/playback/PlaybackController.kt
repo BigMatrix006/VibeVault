@@ -56,7 +56,8 @@ class PlaybackController(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val stallRecoveryTimeoutMs: Long = DEFAULT_STALL_RECOVERY_TIMEOUT_MS,
     private val sleepTimerTickMs: Long = DEFAULT_SLEEP_TIMER_TICK_MS,
-    private var onThumbnailPreload: ((String) -> Unit)? = null
+    private var onThumbnailPreload: ((String) -> Unit)? = null,
+    offlineEngine: OfflineMediaEngine = AndroidMediaPlayerEngine()
 ) {
     fun setThumbnailPreloader(preloader: ((String) -> Unit)?) {
         onThumbnailPreload = preloader
@@ -115,6 +116,7 @@ class PlaybackController(
 
     val youtubeBridge = YouTubePlayerBridge(
         onStateChanged = { isPlaying, isBuffering ->
+            if (_playbackState.value.currentTrack?.isOffline == true) return@YouTubePlayerBridge
             if (isPlaying || !isBuffering) {
                 bufferingTimeoutJob?.cancel()
                 bufferingTimeoutJob = null
@@ -156,6 +158,7 @@ class PlaybackController(
             }
         },
         onProgressChanged = { posMs, durMs ->
+            if (_playbackState.value.currentTrack?.isOffline == true) return@YouTubePlayerBridge
             _playbackState.update {
                 it.copy(
                     positionMs = posMs,
@@ -165,6 +168,7 @@ class PlaybackController(
             }
         },
         onTrackEnded = {
+            if (_playbackState.value.currentTrack?.isOffline == true) return@YouTubePlayerBridge
             bufferingTimeoutJob?.cancel()
             bufferingTimeoutJob = null
             stallRecoveryJob?.cancel()
@@ -174,6 +178,7 @@ class PlaybackController(
             handleTrackEnded()
         },
         onError = { msg ->
+            if (_playbackState.value.currentTrack?.isOffline == true) return@YouTubePlayerBridge
             bufferingTimeoutJob?.cancel()
             bufferingTimeoutJob = null
             stallRecoveryJob?.cancel()
@@ -184,10 +189,12 @@ class PlaybackController(
             }
         },
         onQualityChanged = { quality ->
+            if (_playbackState.value.currentTrack?.isOffline == true) return@YouTubePlayerBridge
             // Real live stream quality reported by YouTube's onPlaybackQualityChange event.
             _playbackState.update { it.copy(activeQuality = quality) }
         },
         onErrorWithCode = { errorCode, _ ->
+            if (_playbackState.value.currentTrack?.isOffline == true) return@YouTubePlayerBridge
             _telemetry.update { t ->
                 t.copy(
                     totalErrors = t.totalErrors + 1,
@@ -201,6 +208,46 @@ class PlaybackController(
                 autoRetryDelayMs > 0L
             ) {
                 scheduleTransientAutoRetry(current)
+            }
+        }
+    )
+
+    val offlineBridge = OfflinePlayerBridge(
+        engine = offlineEngine,
+        scope = scope,
+        onStateChanged = { isPlaying, isBuffering, isEnded ->
+            if (_playbackState.value.currentTrack?.isOffline != true) return@OfflinePlayerBridge
+            if (isEnded) {
+                handleTrackEnded()
+                return@OfflinePlayerBridge
+            }
+            _playbackState.update {
+                it.copy(
+                    isPlaying = isPlaying,
+                    isBuffering = isBuffering,
+                    audioLevels = if (isPlaying) sampleLevels(it.positionMs) else emptyList(),
+                    errorMessage = null
+                )
+            }
+        },
+        onProgress = { posMs, durMs ->
+            if (_playbackState.value.currentTrack?.isOffline != true) return@OfflinePlayerBridge
+            _playbackState.update {
+                it.copy(
+                    positionMs = posMs,
+                    durationMs = if (durMs > 0L) durMs else it.durationMs,
+                    audioLevels = if (it.isPlaying) sampleLevels(posMs) else emptyList()
+                )
+            }
+        },
+        onVideoAspectRatio = { ratio ->
+            if (_playbackState.value.currentTrack?.isOffline != true) return@OfflinePlayerBridge
+            _playbackState.update { it.copy(videoAspectRatio = ratio.coerceIn(0.5f, 3.0f)) }
+        },
+        onError = { msg ->
+            if (_playbackState.value.currentTrack?.isOffline != true) return@OfflinePlayerBridge
+            _playbackState.update {
+                it.copy(isPlaying = false, isBuffering = false, audioLevels = emptyList(), errorMessage = msg)
             }
         }
     )
@@ -249,8 +296,27 @@ class PlaybackController(
         persistQueue(updated)
         if (index == q.currentIndex && nextIndex in updated.indices) {
             startTrackAtCurrentIndex()
+        } else if (updated.isEmpty()) {
+            youtubeBridge.pause()
+            offlineBridge.stop()
+            _playbackState.update {
+                it.copy(currentTrack = null, isPlaying = false, isBuffering = false, audioLevels = emptyList())
+            }
         } else {
             preWarmUpcomingTracks()
+        }
+    }
+
+    fun removeTrackById(trackId: String) {
+        val idx = _queueState.value.items.indexOfFirst { it.id == trackId }
+        if (idx >= 0) {
+            removeFromQueue(idx)
+        } else if (_playbackState.value.currentTrack?.id == trackId) {
+            youtubeBridge.pause()
+            offlineBridge.stop()
+            _playbackState.update {
+                it.copy(currentTrack = null, isPlaying = false, isBuffering = false, audioLevels = emptyList())
+            }
         }
     }
 
@@ -281,6 +347,15 @@ class PlaybackController(
             }
             return
         }
+        if (state.currentTrack.isOffline) {
+            when {
+                state.errorMessage != null -> retryCurrentTrack()
+                state.isPlaying -> offlineBridge.pause()
+                !offlineBridge.isActive -> startTrackAtCurrentIndex()
+                else -> offlineBridge.play()
+            }
+            return
+        }
         when {
             state.errorMessage != null -> retryCurrentTrack()
             state.isPlaying -> youtubeBridge.pause()
@@ -302,9 +377,13 @@ class PlaybackController(
     }
 
     fun seekTo(positionMs: Long) {
-        if (_playbackState.value.currentTrack == null) return
+        val current = _playbackState.value.currentTrack ?: return
         val clamped = positionMs.coerceAtLeast(0L)
-        youtubeBridge.seekTo(clamped)
+        if (current.isOffline) {
+            offlineBridge.seekTo(clamped)
+        } else {
+            youtubeBridge.seekTo(clamped)
+        }
         _playbackState.update { it.copy(positionMs = clamped) }
     }
 
@@ -372,6 +451,7 @@ class PlaybackController(
         val normalized = normalizePlaybackSpeed(speed)
         _playbackState.update { it.copy(playbackSpeed = normalized) }
         youtubeBridge.setPlaybackSpeed(normalized)
+        offlineBridge.setPlaybackSpeed(normalized)
     }
 
     /**
@@ -484,6 +564,7 @@ class PlaybackController(
             }
             _telemetry.update { it.copy(sleepTimerTriggers = it.sleepTimerTriggers + 1) }
             youtubeBridge.pause()
+            offlineBridge.pause()
         }
     }
 
@@ -508,6 +589,7 @@ class PlaybackController(
             }
             _telemetry.update { it.copy(sleepTimerTriggers = it.sleepTimerTriggers + 1) }
             youtubeBridge.pause()
+            offlineBridge.pause()
             return
         }
         when (_playbackState.value.repeatMode) {
@@ -534,6 +616,36 @@ class PlaybackController(
         currentLoadStartedAtMs = clock()
         _telemetry.update { it.copy(totalLoads = it.totalLoads + 1) }
 
+        if (track.isOffline) {
+            bufferingTimeoutJob?.cancel()
+            bufferingTimeoutJob = null
+            stallRecoveryJob?.cancel()
+            stallRecoveryJob = null
+            youtubeBridge.pause()
+            _playbackState.update {
+                it.copy(
+                    currentTrack = track,
+                    isPlaying = false,
+                    isBuffering = true,
+                    positionMs = 0L,
+                    durationMs = track.durationMs,
+                    playbackMode = if (track.isOfflineVideo) PlaybackMode.VIDEO else PlaybackMode.AUDIO,
+                    hasVideoTrack = track.isOfflineVideo,
+                    videoAspectRatio = 16f / 9f,
+                    audioLevels = emptyList(),
+                    activeQuality = VideoQuality.AUTO,
+                    errorMessage = null
+                )
+            }
+            offlineBridge.setPlaybackSpeed(_playbackState.value.playbackSpeed)
+            offlineBridge.loadFile(track.externalId, isVideo = track.isOfflineVideo)
+            if (!isAutoRetry) {
+                preWarmUpcomingTracks()
+            }
+            return
+        }
+
+        offlineBridge.stop()
         _playbackState.update {
             it.copy(
                 currentTrack = track,
@@ -543,6 +655,7 @@ class PlaybackController(
                 durationMs = track.durationMs,
                 playbackMode = PlaybackMode.VIDEO,
                 hasVideoTrack = true,
+                videoAspectRatio = 16f / 9f,
                 audioLevels = emptyList(),
                 activeQuality = VideoQuality.AUTO,
                 errorMessage = null

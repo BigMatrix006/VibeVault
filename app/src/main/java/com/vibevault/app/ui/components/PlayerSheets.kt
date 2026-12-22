@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -384,7 +385,9 @@ fun VideoQualitySheet(
     onUpdateCustomEnhancement: (contrast: Float, saturation: Float, brightness: Float, warmth: Float, hdrBoost: Boolean) -> Unit =
         { _, _, _, _, _ -> },
     onResetCustomEnhancement: () -> Unit = onDismiss,
-    onToggleEnhancement: () -> Unit = onDismiss
+    onToggleEnhancement: () -> Unit = onDismiss,
+    isOfflineTrack: Boolean = false,
+    onOpenInYouTube: (() -> Unit)? = null
 ) {
     val haptics = LocalHapticFeedback.current
     ModalBottomSheet(
@@ -414,11 +417,11 @@ fun VideoQualitySheet(
                 )
             }
 
-            // Live stream badge: the real quality YouTube reports through onPlaybackQualityChange.
-            val liveLabel = if (activeQuality == VideoQuality.AUTO) {
-                "Live stream: Auto (adaptive)"
-            } else {
-                "Live stream: " + activeQuality.label
+            // Live stream badge: native file badge for offline tracks, or real YouTube live quality.
+            val liveLabel = when {
+                isOfflineTrack -> "Native Offline File (Full Source Quality)"
+                activeQuality == VideoQuality.AUTO -> "Live stream: Auto (adaptive)"
+                else -> "Live stream: " + activeQuality.label
             }
             Surface(
                 shape = RoundedCornerShape(20.dp),
@@ -435,7 +438,7 @@ fun VideoQualitySheet(
                 )
             }
 
-            Column(
+            if (!isOfflineTrack) Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
@@ -525,8 +528,41 @@ fun VideoQualitySheet(
                 )
             }
 
+            if (!isOfflineTrack && onOpenInYouTube != null) {
+                OutlinedButton(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenInYouTube()
+                    },
+                    shape = RoundedCornerShape(24.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = null,
+                        tint = VibeColors.PlatinumBright,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text(
+                        text = "Open in YouTube (Official Offline)",
+                        color = VibeColors.PlatinumBright,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
             Text(
-                text = "YouTube's adaptive player may step down quality on slower connections.",
+                text = if (isOfflineTrack) {
+                    "Playing directly from your device's Offline Library. GPU Video Enhance works 100% offline."
+                } else {
+                    "YouTube's adaptive player may step down quality on slower connections."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = VibeColors.TextSecondary
             )

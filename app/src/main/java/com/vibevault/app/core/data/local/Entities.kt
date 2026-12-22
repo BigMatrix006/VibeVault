@@ -94,7 +94,7 @@ data class QueueItemEntity(
 
 fun TrackEntity.toDomain(): Track = Track(
     id = id,
-    source = TrackSource.YOUTUBE,
+    source = TrackSource.entries.firstOrNull { it.name == source } ?: TrackSource.YOUTUBE,
     externalId = externalId,
     title = title,
     artist = artist,
@@ -111,7 +111,7 @@ fun TrackEntity.toDomain(): Track = Track(
 
 fun Track.toEntity(): TrackEntity = TrackEntity(
     id = id,
-    source = TrackSource.YOUTUBE.name,
+    source = source.name,
     externalId = externalId,
     title = title,
     artist = artist,

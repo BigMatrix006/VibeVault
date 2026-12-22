@@ -105,8 +105,11 @@ class RoomSchemaAndMappingTest {
     }
 
     @Test
-    fun trackSource_isPureYouTubeOnly() {
-        assertEquals(listOf(TrackSource.YOUTUBE), TrackSource.entries.toList())
+    fun trackSource_supportsYouTubeAndOfflineMedia() {
+        assertEquals(
+            listOf(TrackSource.YOUTUBE, TrackSource.OFFLINE_AUDIO, TrackSource.OFFLINE_VIDEO),
+            TrackSource.entries.toList()
+        )
     }
 
     // ---------- Schema snapshots ----------

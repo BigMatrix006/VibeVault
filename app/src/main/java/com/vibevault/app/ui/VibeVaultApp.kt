@@ -32,6 +32,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import com.vibevault.app.core.network.rememberIsOnline
 import androidx.compose.ui.platform.LocalContext
 import com.vibevault.app.AppContainer
 import com.vibevault.app.BuildConfig
@@ -88,6 +97,35 @@ fun VibeVaultApp(container: AppContainer) {
     val selectedPlaylistTracks by remember(selectedPlaylist?.id) {
         selectedPlaylist?.let { container.repository.observePlaylistTracks(it.id) } ?: flowOf(emptyList())
     }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val offlineTracks by container.offlineMediaRepository.observeOfflineTracks()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val downloadProgress by container.offlineMediaRepository.downloadProgress.collectAsStateWithLifecycle()
+    val isOnline by rememberIsOnline()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var openOfflineTabTick by remember { mutableIntStateOf(0) }
+
+    val importOfflineLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                var importedCount = 0
+                var lastError: String? = null
+                uris.forEach { uri ->
+                    val res = container.offlineMediaRepository.importFromUri(uri)
+                    if (res.isSuccess) importedCount++ else lastError = res.exceptionOrNull()?.message
+                }
+                val msg = when {
+                    importedCount > 0 -> "Added $importedCount offline file" + (if (importedCount == 1) "" else "s") + " to Your Vault."
+                    lastError != null -> lastError
+                    else -> null
+                }
+                if (msg != null) {
+                    snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+                }
+            }
+        }
+    }
 
     // On-device YouTube Data API v3 key configuration (SharedPreferences "vibevault_prefs" / "youtube_api_key")
     val appContext = LocalContext.current
@@ -198,6 +236,24 @@ fun VibeVaultApp(container: AppContainer) {
 
     val isCurrentLiked = currentTrack != null && (currentTrack.id in likedIds || currentTrack.isLiked)
 
+    val showOfflineYouTubeBlockedPrompt: () -> Unit = {
+        scope.launch {
+            val action = snackbarHostState.showSnackbar(
+                message = "You're offline. YouTube streams need internet — play from Offline Downloads instead.",
+                actionLabel = "Play Offline",
+                duration = SnackbarDuration.Long
+            )
+            if (action == SnackbarResult.ActionPerformed) {
+                selectedTab = 2
+                openOfflineTabTick++
+                offlineTracks.firstOrNull()?.let { firstOffline ->
+                    container.playbackController.playTrack(firstOffline, offlineTracks)
+                    playerDisplayMode = PlayerDisplayModeTransitions.onTrackSelected()
+                }
+            }
+        }
+    }
+
     // Reserve bottom scroll clearance for the >=200dp compliant YouTube PiP dock
     val bottomPlayerSpacer = when {
         currentTrack == null -> 16.dp
@@ -248,6 +304,7 @@ fun VibeVaultApp(container: AppContainer) {
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = VibeColors.OnyxDeep,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
                 if (!isPlayerExpanded) {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -321,8 +378,12 @@ fun VibeVaultApp(container: AppContainer) {
                         isPlaying = playbackState.isPlaying,
                         bottomSpacer = bottomPlayerSpacer,
                         onPlayTrack = { track, queue ->
-                            container.playbackController.playTrack(track, queue)
-                            playerDisplayMode = PlayerDisplayModeTransitions.onTrackSelected()
+                            if (!track.isOffline && !isOnline) {
+                                showOfflineYouTubeBlockedPrompt()
+                            } else {
+                                container.playbackController.playTrack(track, queue)
+                                playerDisplayMode = PlayerDisplayModeTransitions.onTrackSelected()
+                            }
                         },
                         onToggleLike = { track ->
                             scope.launch { container.repository.toggleLike(track) }
@@ -349,8 +410,12 @@ fun VibeVaultApp(container: AppContainer) {
                         onQueryChange = { q -> searchState = searchState.copy(query = q) },
                         onFilterChange = { f -> searchState = searchState.copy(activeFilter = f) },
                         onPlayTrack = { track, queue ->
-                            container.playbackController.playTrack(track, queue)
-                            playerDisplayMode = PlayerDisplayModeTransitions.onTrackSelected()
+                            if (!track.isOffline && !isOnline) {
+                                showOfflineYouTubeBlockedPrompt()
+                            } else {
+                                container.playbackController.playTrack(track, queue)
+                                playerDisplayMode = PlayerDisplayModeTransitions.onTrackSelected()
+                            }
                         },
                         onToggleLike = { track ->
                             scope.launch { container.repository.toggleLike(track) }
@@ -387,13 +452,51 @@ fun VibeVaultApp(container: AppContainer) {
                             }
                         },
                         onPlayTrack = { track, queue ->
-                            container.playbackController.playTrack(track, queue)
-                            playerDisplayMode = PlayerDisplayModeTransitions.onTrackSelected()
+                            if (!track.isOffline && !isOnline) {
+                                showOfflineYouTubeBlockedPrompt()
+                            } else {
+                                container.playbackController.playTrack(track, queue)
+                                playerDisplayMode = PlayerDisplayModeTransitions.onTrackSelected()
+                            }
                         },
                         onToggleLike = { track ->
                             scope.launch { container.repository.toggleLike(track) }
                         },
-                        onAddToPlaylist = { track -> trackForPlaylist = track }
+                        onAddToPlaylist = { track -> trackForPlaylist = track },
+                        offlineTracks = offlineTracks,
+                        downloadProgress = downloadProgress,
+                        fileSizeProvider = { t -> container.offlineMediaRepository.getFileSizeBytes(t) },
+                        onImportOfflineFiles = {
+                            importOfflineLauncher.launch(arrayOf("audio/mpeg", "audio/*", "video/mp4"))
+                        },
+                        onDownloadDirectUrl = { url ->
+                            scope.launch {
+                                val res = container.offlineMediaRepository.downloadDirectUrl(url)
+                                res.onSuccess { saved ->
+                                    snackbarHostState.showSnackbar(
+                                        "Saved ${saved.title} to Offline Library.",
+                                        duration = SnackbarDuration.Short
+                                    )
+                                }
+                            }
+                        },
+                        onDismissDownloadError = { container.offlineMediaRepository.clearDownloadError() },
+                        onAddOfflineToQueue = { offlineTrack ->
+                            container.playbackController.addToQueue(offlineTrack)
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    "Added ${offlineTrack.title} to active queue.",
+                                    duration = SnackbarDuration.Short
+                                )
+                            }
+                        },
+                        onDeleteOfflineTrack = { offlineTrack ->
+                            scope.launch {
+                                container.playbackController.removeTrackById(offlineTrack.id)
+                                container.offlineMediaRepository.deleteOfflineTrack(offlineTrack)
+                            }
+                        },
+                        openOfflineTabTick = openOfflineTabTick
                     )
                 }
 
@@ -409,6 +512,7 @@ fun VibeVaultApp(container: AppContainer) {
                 dynamicColor = dynamicColor,
                 isLiked = isCurrentLiked,
                 youtubeBridge = container.playbackController.youtubeBridge,
+                offlineBridge = container.playbackController.offlineBridge,
                 onExpand = { playerDisplayMode = PlayerDisplayModeTransitions.onExpandMini() },
                 onCollapse = { playerDisplayMode = PlayerDisplayModeTransitions.onCollapseNowPlaying() },
                 onEnterFullScreen = { playerDisplayMode = PlayerDisplayModeTransitions.onEnterFullScreen() },
@@ -490,6 +594,17 @@ fun VibeVaultApp(container: AppContainer) {
                         landscapeRequestTick++
                     }
                     qualitySheetOpenedFromFullScreen = false
+                },
+                isOfflineTrack = currentTrack?.isOffline == true,
+                onOpenInYouTube = currentTrack?.takeIf { !it.isOffline }?.let { ytTrack ->
+                    {
+                        showVideoQualitySheet = false
+                        val intent = Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://www.youtube.com/watch?v=${ytTrack.externalId}")
+                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        runCatching { appContext.startActivity(intent) }
+                    }
                 }
             )
         }
@@ -499,8 +614,12 @@ fun VibeVaultApp(container: AppContainer) {
                 queueState = queueState,
                 isPlaying = playbackState.isPlaying,
                 onSelectTrack = { track ->
-                    container.playbackController.playTrack(track, queueState.items)
-                    playerDisplayMode = PlayerDisplayModeTransitions.onTrackSelected()
+                    if (!track.isOffline && !isOnline) {
+                        showOfflineYouTubeBlockedPrompt()
+                    } else {
+                        container.playbackController.playTrack(track, queueState.items)
+                        playerDisplayMode = PlayerDisplayModeTransitions.onTrackSelected()
+                    }
                 },
                 onDismiss = { showQueueSheet = false }
             )

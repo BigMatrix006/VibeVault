@@ -39,6 +39,18 @@ class OnlineMusicRepository(
     fun observeMostPlayed(limit: Int = 30): Flow<List<Track>> =
         dao.observeMostPlayed(limit).map { list -> list.map { it.toDomain() } }
 
+    fun observeOfflineTracks(): Flow<List<Track>> =
+        dao.observeOfflineTracks().map { list -> list.map { it.toDomain() } }
+
+    suspend fun upsertOfflineTrack(track: Track) {
+        dao.upsertTrack(track.toEntity())
+    }
+
+    suspend fun deleteTrack(trackId: String) {
+        dao.removeTrackFromQueue(trackId)
+        dao.deleteTrackById(trackId)
+    }
+
     fun observePlaylists(): Flow<List<PlaylistSummary>> =
         dao.observePlaylistsWithCount().map { list ->
             list.map {
@@ -192,9 +204,13 @@ class OnlineMusicRepository(
      */
     suspend fun preWarmTracks(tracks: List<Track>): List<Track> {
         if (tracks.isEmpty()) return emptyList()
-        val urls = tracks.mapNotNull { it.artworkUrl }
-        runCatching { youtubeClient.preWarmThumbnailUrls(urls) }
-        val needsMetadata = tracks.filter { it.durationMs <= 0L || it.title.startsWith("YouTube Video (") }
+        val onlineTracks = tracks.filterNot { it.isOffline }
+        if (onlineTracks.isEmpty()) return tracks
+        val urls = onlineTracks.mapNotNull { it.artworkUrl?.takeIf { u -> u.startsWith("https://") } }
+        if (urls.isNotEmpty()) {
+            runCatching { youtubeClient.preWarmThumbnailUrls(urls) }
+        }
+        val needsMetadata = onlineTracks.filter { it.durationMs <= 0L || it.title.startsWith("YouTube Video (") }
         if (needsMetadata.isEmpty() || !youtubeClient.hasConfiguredApiKey()) return tracks
         val enrichedMap = youtubeClient.getVideoMetadataBatch(needsMetadata.map { it.externalId })
             .getOrDefault(emptyMap())

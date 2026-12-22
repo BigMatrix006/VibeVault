@@ -151,6 +151,20 @@ class InMemoryVibeVaultDao : VibeVaultDao {
 
     override suspend fun getQueueTracksOnce(): List<TrackEntity> =
         queue.value.sortedBy { it.position }.mapNotNull { tracks.value[it.trackId] }
+
+    override fun observeOfflineTracks(): Flow<List<TrackEntity>> = tracks.map { m ->
+        m.values.filter { it.source == "OFFLINE_AUDIO" || it.source == "OFFLINE_VIDEO" }
+            .sortedWith(compareByDescending<TrackEntity> { it.lastPlayedAt ?: Long.MIN_VALUE }.thenBy { it.title })
+    }
+
+    override suspend fun deleteTrackById(trackId: String) {
+        tracks.value = tracks.value - trackId
+        playlistTracks.value = playlistTracks.value.filterNot { it.trackId == trackId }
+    }
+
+    override suspend fun removeTrackFromQueue(trackId: String) {
+        queue.value = queue.value.filterNot { it.trackId == trackId }
+    }
 }
 
 /** Scriptable fake YouTube Data API v3 served through an OkHttp interceptor. */
