@@ -5,82 +5,108 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Everything below stays inside the adaptive safe zone (radius &lt;= 30dp around 54,54) -->
+    <!-- Signature Obsidian and Brushed-Platinum monochrome edition; VibeVault brand emerald #1DB954 lives in the app theme. -->
+    <!-- All artwork stays inside the adaptive safe zone (radius &lt;= 30dp around 54,54) -->
 
-    <!-- Soft drop shadow beneath the vault crest -->
-    <group android:translateY="1.6">
+    <!-- Soft obsidian drop shadow beneath the vault crest -->
+    <group android:translateY="1.8">
         <path
-            android:pathData="M54,28.2 L75.4,35.4 L73.2,56.6 C71.8,65.6 64.2,73.4 54,80.2 C43.8,73.4 36.2,65.6 34.8,56.6 L32.6,35.4 Z"
-            android:fillColor="#73000000" />
+            android:pathData="M43,27.4 L65,27.4 L75.6,35.2 L77.4,46.2 L73.6,61.2 L54,80.4 L34.4,61.2 L30.6,46.2 L32.4,35.2 Z"
+            android:fillColor="#A6000000" />
     </group>
 
-    <!-- Vault crest / shield-lock silhouette: emerald-to-jewel gradient -->
-    <path android:pathData="M54,27 L75.4,34.2 L73.2,55.4 C71.8,64.4 64.2,72.2 54,79 C43.8,72.2 36.2,64.4 34.8,55.4 L32.6,34.2 Z">
+    <!-- Precision-faceted octagonal vault crest: platinum-to-gunmetal metallic gradient -->
+    <path android:pathData="M43,26.6 L65,26.6 L75.6,34.4 L77.4,45.4 L73.6,60.4 L54,79.6 L34.4,60.4 L30.6,45.4 L32.4,34.4 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
-                android:startX="36"
-                android:startY="28"
-                android:endX="72"
-                android:endY="79"
-                android:startColor="#5BF596"
-                android:centerColor="#1DB954"
-                android:endColor="#0E7A38" />
+                android:startX="40"
+                android:startY="26.6"
+                android:endX="68"
+                android:endY="79.6"
+                android:startColor="#D8DDE6"
+                android:centerColor="#8E96A4"
+                android:endColor="#3B414D" />
         </aapt:attr>
     </path>
+    <!-- Specular top edge: polished platinum rim light -->
+    <path
+        android:pathData="M43,26.6 L65,26.6 L75.6,34.4 L74.2,35.6 L64.4,28.4 L43.6,28.4 L33.8,35.6 L32.4,34.4 Z"
+        android:fillColor="#FFFFFF" />
+    <!-- Left brushed-silver facet, catching the studio light -->
+    <path
+        android:pathData="M43,26.6 L32.4,34.4 L30.6,45.4 L34.4,60.4 L54,79.6 L54,70 L39.2,55.6 L36.8,45.4 L38,37.8 L46.4,31.4 Z"
+        android:fillColor="#40FFFFFF" />
+    <!-- Right deep gunmetal bevel -->
+    <path
+        android:pathData="M65,26.6 L75.6,34.4 L77.4,45.4 L73.6,60.4 L54,79.6 L54,70 L68.8,55.6 L71.2,45.4 L70,37.8 L61.6,31.4 Z"
+        android:fillColor="#4D1A1E26" />
+    <!-- Lower bevel shade -->
+    <path
+        android:pathData="M34.4,60.4 L54,79.6 L73.6,60.4 L70.6,58.8 L54,75.4 L37.4,58.8 Z"
+        android:fillColor="#59202329" />
 
-    <!-- Beveled top-left facet highlight -->
+    <!-- Deep jet-obsidian inner vault chamber -->
     <path
-        android:pathData="M54,27 L32.6,34.2 L34.8,55.4 C35.4,59.2 37,62.8 39.4,66.2 L54,40 Z"
-        android:fillColor="#33FFFFFF" />
-    <!-- Beveled lower-right facet shade -->
+        android:pathData="M45,31 L63,31 L71.2,37 L72.6,45.6 L69.8,57.4 L54,73.4 L38.2,57.4 L35.4,45.6 L36.8,37 Z"
+        android:fillColor="#07080B" />
+    <!-- Chamber inner platinum hairline -->
     <path
-        android:pathData="M54,79 C64.2,72.2 71.8,64.4 73.2,55.4 L75.4,34.2 L54,40 Z"
-        android:fillColor="#2E04240F" />
-
-    <!-- Inner obsidian vault chamber, inset from the crest edge -->
-    <path
-        android:pathData="M54,31.4 L71.2,37.2 L69.5,54.6 C68.4,61.6 62.4,67.8 54,73.4 C45.6,67.8 39.6,61.6 38.5,54.6 L36.8,37.2 Z"
-        android:fillColor="#0B1410" />
-    <!-- Chamber inner glow -->
-    <path
-        android:pathData="M54,31.4 L71.2,37.2 L69.5,54.6 C68.4,61.6 62.4,67.8 54,73.4 C45.6,67.8 39.6,61.6 38.5,54.6 L36.8,37.2 Z"
-        android:strokeColor="#401DB954"
-        android:strokeWidth="0.6"
+        android:pathData="M45,31 L63,31 L71.2,37 L72.6,45.6 L69.8,57.4 L54,73.4 L38.2,57.4 L35.4,45.6 L36.8,37 Z"
+        android:strokeColor="#59FFFFFF"
+        android:strokeWidth="0.55"
         android:fillColor="#00000000" />
 
-    <!-- Vault-V monogram: left arm (lit facet) -->
-    <path
-        android:pathData="M41.2,39.6 L46.6,39.6 L54,58.4 L54,67.6 L50.2,67.6 Z"
-        android:fillColor="#5BF596" />
-    <!-- Vault-V monogram: right arm (jewel facet) -->
-    <path android:pathData="M66.8,39.6 L61.4,39.6 L54,58.4 L54,67.6 L57.8,67.6 Z">
+    <!-- Sculptural beveled V: luminous pearl-silver left arm -->
+    <path android:pathData="M40.6,40.4 L46.4,40.4 L54,58 L54,67.2 L49.8,67.2 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
-                android:startX="54"
-                android:startY="39.6"
-                android:endX="62"
-                android:endY="67.6"
-                android:startColor="#34E07E"
-                android:endColor="#1DB954" />
+                android:startX="42"
+                android:startY="40.4"
+                android:endX="54"
+                android:endY="67.2"
+                android:startColor="#F8FAFC"
+                android:endColor="#C4CCD8" />
         </aapt:attr>
     </path>
+    <!-- Sculptural beveled V: forged dark-silver right arm -->
+    <path android:pathData="M67.4,40.4 L61.6,40.4 L54,58 L54,67.2 L58.2,67.2 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="56"
+                android:startY="40.4"
+                android:endX="66"
+                android:endY="67.2"
+                android:startColor="#A6B0BF"
+                android:endColor="#5B6472" />
+        </aapt:attr>
+    </path>
+    <!-- Center ridge highlight where the two V facets meet -->
+    <path
+        android:pathData="M54,58.6 L54,67.2"
+        android:strokeColor="#80FFFFFF"
+        android:strokeWidth="0.45"
+        android:fillColor="#00000000" />
 
-    <!-- Inner acoustic resonance: double-chevron pulse nested in the V -->
+    <!-- Acoustic soundwave crest cradled in the V: crisp double chevron in luminous white -->
     <path
-        android:pathData="M48.6,39.6 L51.6,39.6 L54,45.8 L56.4,39.6 L59.4,39.6 L54,52.4 Z"
-        android:fillColor="#B9FFD6" />
+        android:pathData="M48.4,40.4 L51.5,40.4 L54,46.4 L56.5,40.4 L59.6,40.4 L54,52.8 Z"
+        android:fillColor="#FFFFFF" />
     <path
-        android:pathData="M51.3,47.6 L54,54.2 L56.7,47.6"
-        android:strokeColor="#CC5BF596"
-        android:strokeWidth="1.3"
+        android:pathData="M51.2,47.6 L54,54.2 L56.8,47.6"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.35"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
         android:fillColor="#00000000" />
 
-    <!-- Vault keystone: small dial dot at the crest top, the vault-lock cue -->
+    <!-- Platinum vault-lock dial jewel at the crown -->
     <path
-        android:pathData="M54,33.2 A1.5,1.5 0 1,1 53.99,33.2 Z"
-        android:fillColor="#D9FFEE" />
+        android:pathData="M54,32.6 A2.1,2.1 0 1,1 53.99,32.6 Z"
+        android:fillColor="#3B414D" />
+    <path
+        android:pathData="M54,33.25 A1.45,1.45 0 1,1 53.99,33.25 Z"
+        android:fillColor="#FFFFFF" />
 </vector>
