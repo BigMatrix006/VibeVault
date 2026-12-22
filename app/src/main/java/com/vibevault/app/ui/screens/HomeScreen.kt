@@ -65,7 +65,10 @@ fun HomeScreen(
     onToggleLike: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
     onOpenSearch: () -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    localTopHits: List<Track> = emptyList(),
+    localTopHitsTitle: String = "Top Hits Near You",
+    localRegionLabel: String? = null
 ) {
     val greeting = remember {
         when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
@@ -126,6 +129,58 @@ fun HomeScreen(
                         tint = VibeColors.PlatinumMid,
                         modifier = Modifier.padding(10.dp).size(18.dp)
                     )
+                }
+            }
+        }
+
+        // Top Hits in [Country/City] - instant zero-setup local recommendations on app open
+        if (localTopHits.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = localTopHitsTitle,
+                            style = MaterialTheme.typography.titleLarge.copy(brush = VibeBrushes.platinumTextBrush),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (!localRegionLabel.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = VibeColors.Emerald.copy(alpha = 0.16f),
+                                modifier = Modifier.border(0.75.dp, VibeBrushes.brushedPlatinumBorder(0.32f), RoundedCornerShape(10.dp))
+                            ) {
+                                Text(
+                                    text = localRegionLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VibeColors.EmeraldGlow,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(localTopHits.take(12), key = { "local_" + it.id }) { track ->
+                            TrackSquareCard(
+                                track = track,
+                                isCurrent = track.id == currentTrackId,
+                                isPlaying = isPlaying,
+                                onClick = { onPlayTrack(track, localTopHits) }
+                            )
+                        }
+                    }
                 }
             }
         }

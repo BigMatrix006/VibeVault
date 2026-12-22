@@ -10,6 +10,7 @@ import com.vibevault.app.core.data.local.toEntity
 import com.vibevault.app.core.model.PlaylistSummary
 import com.vibevault.app.core.model.SearchFilter
 import com.vibevault.app.core.model.Track
+import com.vibevault.app.core.location.DeviceRegion
 import com.vibevault.app.core.network.YouTubeDataApiClient
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -23,7 +24,7 @@ class OnlineMusicRepository(
     private data class TrendingEntry(val tracks: List<Track>, val cachedAtMs: Long)
 
     // In-memory TTL cache for YouTube trending charts keyed by requested limit.
-    private val trendingCache = java.util.concurrent.ConcurrentHashMap<Int, TrendingEntry>()
+    private val trendingCache = java.util.concurrent.ConcurrentHashMap<String, TrendingEntry>()
 
     fun hasYouTubeApiKey(): Boolean = youtubeClient.hasConfiguredApiKey()
 
@@ -95,18 +96,52 @@ class OnlineMusicRepository(
      * Pass [forceRefresh] = true (e.g. user taps Refresh) to bypass the cache.
      * Failures are never cached.
      */
-    suspend fun getTrendingMusic(limit: Int = 20, forceRefresh: Boolean = false): Result<List<Track>> {
+    suspend fun getTrendingMusic(
+        limit: Int = 20,
+        forceRefresh: Boolean = false,
+        regionCode: String = DEFAULT_REGION
+    ): Result<List<Track>> {
+        val region = regionCode.trim().uppercase().ifEmpty { DEFAULT_REGION }
+        val cacheKey = region + "|" + limit
         if (!forceRefresh) {
-            trendingCache[limit]?.let { entry ->
+            trendingCache[cacheKey]?.let { entry ->
                 if (clock() - entry.cachedAtMs <= trendingTtlMs) return Result.success(entry.tracks)
-                trendingCache.remove(limit, entry)
+                trendingCache.remove(cacheKey, entry)
             }
         }
-        val result = youtubeClient.getTrendingMusicVideos(limit)
+        val result = youtubeClient.getTrendingMusicVideos(limit, region)
         result.onSuccess { tracks ->
-            if (tracks.isNotEmpty()) trendingCache[limit] = TrendingEntry(tracks, clock())
+            if (tracks.isNotEmpty()) trendingCache[cacheKey] = TrendingEntry(tracks, clock())
         }
         return result
+    }
+
+    /**
+     * Instant "Top Hits in <City/Country>" for the device region:
+     * 1) YouTube mostPopular music chart for [region].countryCode,
+     * 2) localized search "Top music hits <countryName>" when that chart is empty / unavailable (404),
+     * 3) the global US chart as the last resort.
+     */
+    suspend fun getLocalTopHits(
+        region: DeviceRegion,
+        limit: Int = 20,
+        forceRefresh: Boolean = false
+    ): LocalTopHits {
+        val regional = getTrendingMusic(limit, forceRefresh, region.countryCode)
+        regional.getOrNull()?.takeIf { it.isNotEmpty() }?.let {
+            return LocalTopHits(it, region.topHitsTitle, region.countryCode, LocalTopHits.Source.REGIONAL_CHART)
+        }
+        val searched = youtubeClient.searchMusicVideos(region.localSearchQuery, limit).getOrNull().orEmpty()
+        if (searched.isNotEmpty()) {
+            return LocalTopHits(searched, region.topHitsTitle, region.countryCode, LocalTopHits.Source.LOCALIZED_SEARCH)
+        }
+        if (region.countryCode != DEFAULT_REGION) {
+            val global = getTrendingMusic(limit, forceRefresh, DEFAULT_REGION).getOrNull().orEmpty()
+            if (global.isNotEmpty()) {
+                return LocalTopHits(global, region.topHitsTitle, DEFAULT_REGION, LocalTopHits.Source.GLOBAL_CHART)
+            }
+        }
+        return LocalTopHits(emptyList(), region.topHitsTitle, region.countryCode, LocalTopHits.Source.NONE)
     }
 
     /** Drops all cached trending charts (e.g. after the API key changes). */
@@ -237,5 +272,16 @@ class OnlineMusicRepository(
     companion object {
         /** Trending charts refresh at most every 10 minutes unless force-refreshed. */
         const val TRENDING_TTL_MS: Long = 10 * 60 * 1000L
+        const val DEFAULT_REGION = "US"
     }
+}
+
+/** Result of [OnlineMusicRepository.getLocalTopHits] with the chart source that served it. */
+data class LocalTopHits(
+    val tracks: List<Track>,
+    val title: String,
+    val servedRegionCode: String,
+    val source: Source
+) {
+    enum class Source { REGIONAL_CHART, LOCALIZED_SEARCH, GLOBAL_CHART, NONE }
 }

@@ -42,6 +42,20 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import com.vibevault.app.core.network.rememberIsOnline
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.Dp
+import com.vibevault.app.core.agent.AgentMessage
+import com.vibevault.app.core.agent.AgentMusicSources
+import com.vibevault.app.core.agent.VibeAgentEngine
+import com.vibevault.app.core.location.DeviceRegion
+import com.vibevault.app.ui.components.AgentFeedEntry
+import com.vibevault.app.ui.components.VibeAgentFloatingWindow
+import com.vibevault.app.ui.components.VibeAgentOrb
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.vibevault.app.AppContainer
 import com.vibevault.app.BuildConfig
 import com.vibevault.app.feature.playlists.PlaylistQueueCoordinator
@@ -160,6 +174,20 @@ fun VibeVaultApp(container: AppContainer) {
             discoveryError = err.message ?: "Network error"
         }
         isDiscoveryLoading = false
+    }
+
+    // Instant country/city "Top Hits" (zero-permission device region, zero setup)
+    val deviceRegion = container.deviceRegion
+    var localTopHits by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var localTopHitsTitle by remember { mutableStateOf(deviceRegion.topHitsTitle) }
+    LaunchedEffect(refreshTrigger, apiKeyVersion) {
+        if (!hasYouTubeApiKey) {
+            localTopHits = emptyList()
+            return@LaunchedEffect
+        }
+        val local = container.repository.getLocalTopHits(deviceRegion, 20, forceRefresh = refreshTrigger > 0)
+        localTopHits = local.tracks
+        localTopHitsTitle = local.title
     }
 
     val discoveryState = remember(
@@ -301,6 +329,137 @@ fun VibeVaultApp(container: AppContainer) {
         if (currentTrack == null) playerDisplayMode = PlayerDisplayModeTransitions.onPlayerDismissed()
     }
 
+    // ---- Compact floating VibeVault Agent (account-scoped long-term memory) ----
+    val agentMemoryStore = container.agentMemoryStore
+    var agentMemory by remember { mutableStateOf(agentMemoryStore.loadActive()) }
+    var agentMemoryVersion by remember { mutableIntStateOf(0) }
+    var agentOpen by remember { mutableStateOf(false) }
+    var agentThinking by remember { mutableStateOf(false) }
+    val agentFeed = remember { mutableStateListOf<AgentFeedEntry>() }
+    val latestLiked by rememberUpdatedState(likedTracks)
+    val latestRecent by rememberUpdatedState(recentlyPlayed)
+    val latestMost by rememberUpdatedState(mostPlayed)
+    val latestOffline by rememberUpdatedState(offlineTracks)
+    val latestLocalHits by rememberUpdatedState(localTopHits)
+    val latestTrending by rememberUpdatedState(trendingTracks)
+    val agentSources = remember {
+        object : AgentMusicSources {
+            override suspend fun searchYouTube(query: String): List<Track> =
+                container.repository.searchOnline(query).getOrDefault(emptyList())
+
+            override suspend fun offlineTracks(): List<Track> = latestOffline
+
+            override suspend fun vaultTracks(): List<Track> =
+                (latestLiked + latestMost + latestRecent + latestOffline).distinctBy { it.id }
+
+            override suspend fun localTopHits(region: DeviceRegion): List<Track> {
+                latestLocalHits.takeIf { it.isNotEmpty() }?.let { return it }
+                val loaded = container.repository.getLocalTopHits(region, 20).tracks
+                return loaded.ifEmpty { latestTrending }
+            }
+
+            override fun hasYouTubeApiKey(): Boolean = container.repository.hasYouTubeApiKey()
+        }
+    }
+    val agentEngine = remember { VibeAgentEngine(agentMemoryStore, agentSources, { deviceRegion }) }
+
+    fun refreshAgentMemory() {
+        agentMemory = agentMemoryStore.loadActive()
+        agentMemoryVersion++
+    }
+
+    fun learnFromTrack(track: Track) {
+        scope.launch {
+            withContext(Dispatchers.IO) { agentMemoryStore.recordArtists(listOf(track.artist)) }
+            refreshAgentMemory()
+        }
+    }
+
+    fun persistAgentTurn(fromUser: Boolean, text: String, trackIds: List<String>) {
+        val msg = AgentMessage(
+            id = "m_" + System.currentTimeMillis() + "_" + agentFeed.size,
+            fromUser = fromUser,
+            text = text,
+            trackIds = trackIds,
+            timestampMs = System.currentTimeMillis()
+        )
+        scope.launch(Dispatchers.IO) { agentMemoryStore.appendMessage(msg) }
+    }
+
+    fun openAgent() {
+        agentOpen = true
+        if (agentFeed.isEmpty()) {
+            scope.launch {
+                val restored = withContext(Dispatchers.IO) { agentMemoryStore.loadActive() }
+                agentMemory = restored
+                val known = (latestLiked + latestRecent + latestMost + latestOffline + latestTrending + latestLocalHits)
+                    .associateBy { it.id }
+                restored.messages.forEach { m ->
+                    agentFeed.add(
+                        AgentFeedEntry(
+                            id = m.id,
+                            fromUser = m.fromUser,
+                            text = m.text,
+                            tracks = m.trackIds.mapNotNull { id ->
+                                known[id]?.let { com.vibevault.app.core.agent.AgentTrackCard(it) }
+                            }
+                        )
+                    )
+                }
+                val greet = agentEngine.greeting()
+                agentFeed.add(AgentFeedEntry(id = "greet_" + System.currentTimeMillis(), fromUser = false, text = greet))
+            }
+        }
+    }
+
+    fun askAgent(text: String) {
+        val q = text.trim()
+        if (q.isEmpty() || agentThinking) return
+        agentFeed.add(AgentFeedEntry(id = "u_" + System.currentTimeMillis() + "_" + agentFeed.size, fromUser = true, text = q))
+        persistAgentTurn(fromUser = true, text = q, trackIds = emptyList())
+        agentThinking = true
+        scope.launch {
+            val reply = runCatching { agentEngine.respond(q) }.getOrElse {
+                com.vibevault.app.core.agent.AgentReply("Sorry, something went wrong while searching. Please try again.")
+            }
+            agentFeed.add(
+                AgentFeedEntry(
+                    id = "a_" + System.currentTimeMillis() + "_" + agentFeed.size,
+                    fromUser = false,
+                    text = reply.text,
+                    tracks = reply.tracks
+                )
+            )
+            persistAgentTurn(fromUser = false, text = reply.text, trackIds = reply.tracks.map { it.track.id })
+            agentThinking = false
+            refreshAgentMemory()
+        }
+    }
+
+    fun agentSwitchAccount(block: () -> Unit) {
+        scope.launch {
+            withContext(Dispatchers.IO) { block() }
+            val mem = withContext(Dispatchers.IO) { agentMemoryStore.loadActive() }
+            agentMemory = mem
+            agentFeed.clear()
+            val known = (latestLiked + latestRecent + latestMost + latestOffline + latestTrending + latestLocalHits)
+                .associateBy { it.id }
+            mem.messages.takeLast(10).forEach { m ->
+                agentFeed.add(
+                    AgentFeedEntry(m.id, m.fromUser, m.text, m.trackIds.mapNotNull { id ->
+                        known[id]?.let { com.vibevault.app.core.agent.AgentTrackCard(it) }
+                    })
+                )
+            }
+            agentFeed.add(AgentFeedEntry("greet_" + System.currentTimeMillis(), false, agentEngine.greeting()))
+            // Account-aware recommendations right after switching / connecting.
+            askAgent("recommend for me")
+        }
+    }
+
+    val agentAccounts = remember(agentMemoryVersion, agentOpen) { agentMemoryStore.listAccounts() }
+    val agentVisible = !isPlayerExpanded
+
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = VibeColors.OnyxDeep,
@@ -382,15 +541,22 @@ fun VibeVaultApp(container: AppContainer) {
                                 showOfflineYouTubeBlockedPrompt()
                             } else {
                                 container.playbackController.playTrack(track, queue)
+                                learnFromTrack(track)
                                 playerDisplayMode = PlayerDisplayModeTransitions.onTrackSelected()
                             }
                         },
                         onToggleLike = { track ->
-                            scope.launch { container.repository.toggleLike(track) }
+                            scope.launch {
+                                val nowLiked = container.repository.toggleLike(track)
+                                if (nowLiked) learnFromTrack(track)
+                            }
                         },
                         onAddToPlaylist = { track -> trackForPlaylist = track },
                         onOpenSearch = { selectedTab = 1 },
-                        onRefresh = { refreshTrigger++ }
+                        onRefresh = { refreshTrigger++ },
+                        localTopHits = localTopHits,
+                        localTopHitsTitle = localTopHitsTitle,
+                        localRegionLabel = deviceRegion.pillLabel
                     )
 
                     1 -> SearchScreen(
@@ -414,11 +580,15 @@ fun VibeVaultApp(container: AppContainer) {
                                 showOfflineYouTubeBlockedPrompt()
                             } else {
                                 container.playbackController.playTrack(track, queue)
+                                learnFromTrack(track)
                                 playerDisplayMode = PlayerDisplayModeTransitions.onTrackSelected()
                             }
                         },
                         onToggleLike = { track ->
-                            scope.launch { container.repository.toggleLike(track) }
+                            scope.launch {
+                                val nowLiked = container.repository.toggleLike(track)
+                                if (nowLiked) learnFromTrack(track)
+                            }
                         },
                         onAddToPlaylist = { track -> trackForPlaylist = track }
                     )
@@ -456,11 +626,15 @@ fun VibeVaultApp(container: AppContainer) {
                                 showOfflineYouTubeBlockedPrompt()
                             } else {
                                 container.playbackController.playTrack(track, queue)
+                                learnFromTrack(track)
                                 playerDisplayMode = PlayerDisplayModeTransitions.onTrackSelected()
                             }
                         },
                         onToggleLike = { track ->
-                            scope.launch { container.repository.toggleLike(track) }
+                            scope.launch {
+                                val nowLiked = container.repository.toggleLike(track)
+                                if (nowLiked) learnFromTrack(track)
+                            }
                         },
                         onAddToPlaylist = { track -> trackForPlaylist = track },
                         offlineTracks = offlineTracks,
@@ -630,7 +804,10 @@ fun VibeVaultApp(container: AppContainer) {
                 track = track,
                 playlists = playlists,
                 onAddToPlaylist = { playlistId, t ->
-                    scope.launch { container.repository.addTrackToPlaylist(playlistId, t) }
+                    scope.launch {
+                            container.repository.addTrackToPlaylist(playlistId, t)
+                            learnFromTrack(t)
+                        }
                 },
                 onCreatePlaylistAndAdd = { name, t ->
                     val validated = PlaylistQueueCoordinator.validatePlaylistName(name)
@@ -638,10 +815,78 @@ fun VibeVaultApp(container: AppContainer) {
                         scope.launch {
                             val id = container.repository.createPlaylist(validated.sanitizedName)
                             container.repository.addTrackToPlaylist(id, t)
+                            learnFromTrack(t)
                         }
                     }
                 },
                 onDismiss = { trackForPlaylist = null }
+            )
+        }
+
+        // Compact floating VibeVault Agent orb + window. Hidden while Now Playing / Full-Screen video
+        // is expanded so it never overlaps video or player controls.
+        if (agentVisible) {
+            val agentBottomInset: Dp = when {
+                currentTrack == null -> 92.dp
+                currentTrack.source == TrackSource.YOUTUBE -> 300.dp
+                else -> 176.dp
+            }
+            if (!agentOpen) {
+                VibeAgentOrb(
+                    onClick = { openAgent() },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .padding(end = 14.dp, bottom = agentBottomInset)
+                )
+            }
+            VibeAgentFloatingWindow(
+                visible = agentOpen,
+                memory = agentMemory,
+                accounts = agentAccounts,
+                region = deviceRegion,
+                feed = agentFeed,
+                isThinking = agentThinking,
+                likedIds = likedIds,
+                bottomInset = if (currentTrack == null) 88.dp else 96.dp,
+                onClose = { agentOpen = false },
+                onSend = { askAgent(it) },
+                onQuickAction = { askAgent(it) },
+                onConnectAccount = { name, handle ->
+                    agentSwitchAccount { agentMemoryStore.connectAccount(name, handle) }
+                },
+                onSwitchAccount = { id ->
+                    agentSwitchAccount { agentMemoryStore.switchAccount(id) }
+                },
+                onPlayTrack = { track, queue ->
+                    if (!track.isOffline && !isOnline) {
+                        showOfflineYouTubeBlockedPrompt()
+                    } else {
+                        container.playbackController.playTrack(track, queue)
+                        learnFromTrack(track)
+                        agentOpen = false
+                        playerDisplayMode = PlayerDisplayModeTransitions.onTrackSelected()
+                    }
+                },
+                onQueueTrack = { track ->
+                    container.playbackController.addToQueue(track)
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            "Added " + track.title + " to Up Next.",
+                            duration = SnackbarDuration.Short
+                        )
+                    }
+                },
+                onSaveToVault = { track ->
+                    scope.launch {
+                        val nowLiked = if (track.id in likedIds) true else container.repository.toggleLike(track)
+                        if (nowLiked) learnFromTrack(track)
+                        snackbarHostState.showSnackbar(
+                            if (track.id in likedIds) track.title + " is already in Your Vault." else "Saved " + track.title + " to Your Vault.",
+                            duration = SnackbarDuration.Short
+                        )
+                    }
+                }
             )
         }
     }

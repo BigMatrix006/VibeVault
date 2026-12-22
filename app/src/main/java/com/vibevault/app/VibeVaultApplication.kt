@@ -8,7 +8,9 @@ import coil.request.ImageRequest
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import com.vibevault.app.core.agent.AgentMemoryStore
 import com.vibevault.app.core.data.OfflineMediaRepository
+import com.vibevault.app.core.location.DeviceRegionResolver
 import com.vibevault.app.core.data.OnlineMusicRepository
 import com.vibevault.app.core.data.local.VibeVaultDatabase
 import com.vibevault.app.core.network.NetworkClientFactory
@@ -38,6 +40,9 @@ class AppContainer(context: Context) {
     )
     val repository = OnlineMusicRepository(database.dao(), youtubeClient)
     val offlineMediaRepository = OfflineMediaRepository(appContext, database.dao(), httpClient)
+    val agentMemoryStore = AgentMemoryStore(appContext)
+    /** Zero-permission country/city detection (carrier/SIM ISO, locale, time zone). */
+    val deviceRegion = DeviceRegionResolver.resolve(appContext)
     val playbackController = PlaybackController(repository).apply {
         setThumbnailPreloader { url ->
             Coil.imageLoader(appContext).enqueue(
