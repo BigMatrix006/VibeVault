@@ -101,3 +101,20 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 }
+
+// Project integrity verification (wrapper, manifest, resources, Room schemas, secrets, stubs, leftovers).
+// Runs automatically before unit tests and as part of the Gradle `check` lifecycle.
+val verifyProjectIntegrity = tasks.register<Exec>("verifyProjectIntegrity") {
+    group = "verification"
+    description = "Runs scripts/verify_project_integrity.sh"
+    workingDir = rootProject.projectDir
+    commandLine("bash", "scripts/verify_project_integrity.sh")
+}
+
+tasks.withType<Test>().configureEach {
+    dependsOn(verifyProjectIntegrity)
+}
+
+tasks.matching { it.name == "check" }.configureEach {
+    dependsOn(verifyProjectIntegrity)
+}
