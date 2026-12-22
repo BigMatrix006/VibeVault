@@ -210,9 +210,36 @@ class ResourcesManifestAndEntryPointsTest {
     fun playerOverlay_ownsSingleLifecycleAwareYouTubeSurface() {
         val src = File(main, "java/com/vibevault/app/ui/components/PlayerComponents.kt").readText()
         assertEquals(1, Regex("""YouTubePlayerView\(context\)""").findAll(src).count())
-        assertTrue(src.contains("addYouTubePlayerListener(youtubeBridge.listener)"))
-        assertTrue(src.contains("lifecycleOwner") || src.contains("LocalLifecycleOwner"))
-        assertNotNull(src)
+        assertTrue(src.contains("initialize(youtubeBridge.listener"))
+        assertTrue(src.contains("IFramePlayerOptions.Builder(context)"))
+        assertFalse(
+            "Do not hardcode youtube.com origin; 13.x uses app-package origin to prevent Error 153",
+            src.contains("""origin("https://www.youtube.com")""")
+        )
+        assertTrue(src.contains("lifecycleOwner.lifecycle.addObserver(this)"))
+        // Mutually exclusive expanded/collapsed branches prevent double-mounting movableContentOf
+        assertFalse(src.contains("AnimatedVisibility"))
+        assertTrue(src.contains("if (isExpanded)"))
+    }
+
+    @Test
+    fun fullScreenNowPlaying_usesOpaqueBackdropAndBlocksClickThroughWithErrorRecovery() {
+        val src = File(main, "java/com/vibevault/app/ui/components/PlayerComponents.kt").readText()
+        val nowPlayingSection = src.substringAfter("private fun FullScreenNowPlaying(")
+        assertTrue(
+            "FullScreenNowPlaying must draw an opaque VibeColors.ObsidianBg base underneath the dynamic gradient",
+            nowPlayingSection.contains(".background(VibeColors.ObsidianBg)")
+        )
+        assertTrue(
+            "FullScreenNowPlaying must consume pointer clicks so underlying screens cannot receive taps",
+            nowPlayingSection.contains("pointerInput(Unit)")
+        )
+        assertTrue(src.contains("PlaybackErrorRecoveryCard"))
+        assertTrue(src.contains("https://www.youtube.com/watch?v="))
+
+        val toml = File(root.canonicalFile.parentFile, "gradle/libs.versions.toml").readText()
+        val ytVer = Regex("""youtubePlayer\s*=\s*"(\d+)\.""").find(toml)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        assertTrue("android-youtube-player must be >= 13.x to fix YouTube Error 153, was $ytVer", ytVer >= 13)
     }
 
     // ---------- ProGuard ----------

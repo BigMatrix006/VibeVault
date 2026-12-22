@@ -1,5 +1,6 @@
 package com.vibevault.app
 
+import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.BooleanProvider
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.YouTubePlayerListener
@@ -286,7 +287,7 @@ private class JourneyPlayer : YouTubePlayer {
     override fun setVolume(volumePercent: Int) {}
     override fun seekTo(time: Float) {}
     override fun setPlaybackRate(playbackRate: PlayerConstants.PlaybackRate) {}
-    override fun toggleFullscreen() {}
+    override fun isMutedAsync(callback: BooleanProvider) { callback.accept(false) }
     override fun addListener(listener: YouTubePlayerListener): Boolean = true
     override fun removeListener(listener: YouTubePlayerListener): Boolean = true
 }

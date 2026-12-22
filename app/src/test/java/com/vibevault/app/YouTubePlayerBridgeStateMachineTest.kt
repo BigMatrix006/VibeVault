@@ -1,5 +1,6 @@
 package com.vibevault.app
 
+import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.BooleanProvider
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.YouTubePlayerListener
@@ -140,22 +141,36 @@ class YouTubePlayerBridgeStateMachineTest {
     }
 
     @Test
-    fun errors_areReportedByNameAndPlaybackCanRecoverAfterwards() {
+    fun errors_areReportedWithFriendlyMessagesAndPlaybackCanRecoverAfterwards() {
         val p = BridgePlayer()
         bridge.listener.onReady(p)
         bridge.listener.onError(p, PlayerConstants.PlayerError.VIDEO_NOT_PLAYABLE_IN_EMBEDDED_PLAYER)
         bridge.listener.onError(p, PlayerConstants.PlayerError.INVALID_PARAMETER_IN_REQUEST)
-        assertEquals(
-            listOf(
-                "YouTube playback error: VIDEO_NOT_PLAYABLE_IN_EMBEDDED_PLAYER",
-                "YouTube playback error: INVALID_PARAMETER_IN_REQUEST"
-            ),
-            errors
-        )
+        bridge.listener.onError(p, PlayerConstants.PlayerError.REQUEST_MISSING_HTTP_REFERER)
+        assertEquals(3, errors.size)
+        assertTrue(errors[0].contains("embedded playback", ignoreCase = true))
+        assertTrue(errors[1].contains("Invalid YouTube video ID", ignoreCase = true))
+        assertTrue(errors[2].contains("153") || errors[2].contains("Referer", ignoreCase = true))
         bridge.loadVideo("good")
         state(p, PlayerConstants.PlayerState.PLAYING)
         assertEquals(listOf("good"), p.loaded)
         assertEquals(StateEvent(true, false), states.last())
+    }
+
+    @Test
+    fun detach_preservesCurrentVideoIdSoReattachReloadsActiveTrack() {
+        val first = BridgePlayer()
+        bridge.listener.onReady(first)
+        bridge.loadVideo("activeTrack11")
+        assertEquals(listOf("activeTrack11"), first.loaded)
+
+        bridge.detach()
+        assertFalse(bridge.isReady)
+
+        val second = BridgePlayer()
+        bridge.listener.onReady(second)
+        assertTrue(bridge.isReady)
+        assertEquals(listOf("activeTrack11"), second.loaded)
     }
 
     @Test
@@ -209,7 +224,7 @@ private class BridgePlayer : YouTubePlayer {
     override fun setVolume(volumePercent: Int) {}
     override fun seekTo(time: Float) { seeks += time }
     override fun setPlaybackRate(playbackRate: PlayerConstants.PlaybackRate) {}
-    override fun toggleFullscreen() {}
+    override fun isMutedAsync(callback: BooleanProvider) { callback.accept(false) }
     override fun addListener(listener: YouTubePlayerListener): Boolean = true
     override fun removeListener(listener: YouTubePlayerListener): Boolean = true
 }

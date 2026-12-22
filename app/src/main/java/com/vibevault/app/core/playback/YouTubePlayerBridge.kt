@@ -6,7 +6,7 @@ import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.Abs
 
 /**
  * Play Store-compliant bridge to the official visible YouTube IFrame Player API
- * via pierfrancescosoffritti/android-youtube-player.
+ * via pierfrancescosoffritti/android-youtube-player (13.1.0+ with app-package origin/Referer).
  *
  * Strictly enforces visible-only playback: if no visible YouTubePlayer surface is attached,
  * pending video loads wait until the visible surface is ready, and lifecycle pause stops playback.
@@ -19,13 +19,18 @@ class YouTubePlayerBridge(
 ) {
     private var player: YouTubePlayer? = null
     private var pendingVideoId: String? = null
+    private var currentVideoId: String? = null
     private var lastDurationMs: Long = 0L
+
+    val isReady: Boolean
+        get() = player != null
 
     val listener = object : AbstractYouTubePlayerListener() {
         override fun onReady(youTubePlayer: YouTubePlayer) {
             player = youTubePlayer
             pendingVideoId?.let { vid ->
                 pendingVideoId = null
+                currentVideoId = vid
                 youTubePlayer.loadVideo(vid, 0f)
             }
         }
@@ -57,13 +62,29 @@ class YouTubePlayerBridge(
         }
 
         override fun onError(youTubePlayer: YouTubePlayer, error: PlayerConstants.PlayerError) {
-            onError("YouTube playback error: ${error.name}")
+            val friendly = when (error) {
+                PlayerConstants.PlayerError.VIDEO_NOT_PLAYABLE_IN_EMBEDDED_PLAYER ->
+                    "This video's owner disabled embedded playback. Try Skip or Open in YouTube."
+                PlayerConstants.PlayerError.VIDEO_NOT_FOUND ->
+                    "This YouTube video is unavailable or was removed."
+                PlayerConstants.PlayerError.INVALID_PARAMETER_IN_REQUEST ->
+                    "Invalid YouTube video ID."
+                PlayerConstants.PlayerError.HTML_5_PLAYER ->
+                    "YouTube web player error — tap Retry to reload."
+                PlayerConstants.PlayerError.REQUEST_MISSING_HTTP_REFERER ->
+                    "YouTube rejected the player Referer (Error 153) — tap Retry or Open in YouTube."
+                else -> "YouTube playback error: ${error.name}"
+            }
+            onError(friendly)
         }
     }
 
     fun loadVideo(videoId: String) {
+        currentVideoId = videoId
+        lastDurationMs = 0L
         val p = player
         if (p != null) {
+            pendingVideoId = null
             p.loadVideo(videoId, 0f)
         } else {
             pendingVideoId = videoId
@@ -71,7 +92,12 @@ class YouTubePlayerBridge(
     }
 
     fun play() {
-        player?.play()
+        val p = player
+        if (p != null) {
+            p.play()
+        } else {
+            currentVideoId?.let { pendingVideoId = it }
+        }
     }
 
     fun pause() {
@@ -85,5 +111,9 @@ class YouTubePlayerBridge(
     fun detach() {
         player?.pause()
         player = null
+        // Preserve currentVideoId as pending so a re-attached visible surface resumes cleanly
+        if (pendingVideoId == null && currentVideoId != null) {
+            pendingVideoId = currentVideoId
+        }
     }
 }

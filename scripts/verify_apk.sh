@@ -25,7 +25,7 @@ echo "[PASS] APK present: $APK_PATH ($((APK_SIZE / 1024 / 1024)) MB)"
 if [[ -n "$AAPT2" ]]; then
   BADGING="$("$AAPT2" dump badging "$APK_PATH")"
   echo "$BADGING" | grep -q "package: name='com.vibevault.app'" || { echo "[FAIL] Wrong package name"; exit 1; }
-  echo "$BADGING" | grep -q "sdkVersion:'26'" || { echo "[FAIL] Expected minSdk 26"; exit 1; }
+  echo "$BADGING" | grep -qE "(minSdkVersion|sdkVersion):'26'" || { echo "[FAIL] Expected minSdk 26"; exit 1; }
   echo "$BADGING" | grep -q "targetSdkVersion:'34'" || { echo "[FAIL] Expected targetSdk 34"; exit 1; }
   echo "[PASS] APK metadata verified (com.vibevault.app, minSdk=26, targetSdk=34)"
 

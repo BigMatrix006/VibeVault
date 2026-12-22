@@ -352,6 +352,7 @@ fun VibeVaultApp(container: AppContainer) {
                 onExpand = { isPlayerExpanded = true },
                 onCollapse = { isPlayerExpanded = false },
                 onTogglePlayPause = { container.playbackController.togglePlayPause() },
+                onRetry = { container.playbackController.retryCurrentTrack() },
                 onSkipNext = { container.playbackController.skipNext() },
                 onSkipPrevious = { container.playbackController.skipPrevious() },
                 onSeekTo = { container.playbackController.seekTo(it) },

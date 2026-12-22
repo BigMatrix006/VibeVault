@@ -1,5 +1,6 @@
 package com.vibevault.app
 
+import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.BooleanProvider
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.YouTubePlayerListener
@@ -24,12 +25,15 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -45,6 +49,7 @@ class PlaybackControllerTest {
 
     private val dispatcher = UnconfinedTestDispatcher()
     private lateinit var dao: InMemoryDao
+    private lateinit var repository: OnlineMusicRepository
     private lateinit var controller: PlaybackController
     private lateinit var player: RecordingPlayer
 
@@ -68,14 +73,46 @@ class PlaybackControllerTest {
     fun setUp() {
         Dispatchers.setMain(dispatcher)
         dao = InMemoryDao()
-        val repo = OnlineMusicRepository(dao, YouTubeDataApiClient(OkHttpClient(), apiKeyProvider = { "" }))
-        controller = PlaybackController(repo)
+        repository = OnlineMusicRepository(dao, YouTubeDataApiClient(OkHttpClient(), apiKeyProvider = { "" }))
+        controller = PlaybackController(repository)
         player = RecordingPlayer()
     }
 
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun bufferingWatchdog_clearsSpinnerAndSurfacesRecoverableErrorWhenStalled() = runTest(dispatcher) {
+        val fastController = PlaybackController(repository, bufferingTimeoutMs = 50L)
+        fastController.playTrack(t1, four)
+        assertTrue(fastController.playbackState.value.isBuffering)
+        assertNull(fastController.playbackState.value.errorMessage)
+
+        advanceTimeBy(150L)
+        val stalled = fastController.playbackState.value
+        assertFalse(stalled.isBuffering)
+        assertFalse(stalled.isPlaying)
+        assertTrue(stalled.errorMessage.orEmpty().contains("Retry", ignoreCase = true))
+    }
+
+    @Test
+    fun retryAndTogglePlayPauseOnError_reloadsCurrentTrackAndClearsError() {
+        attachPlayer()
+        controller.playTrack(t1, four)
+        controller.youtubeBridge.listener.onError(
+            player,
+            PlayerConstants.PlayerError.HTML_5_PLAYER
+        )
+        assertNotNull(controller.playbackState.value.errorMessage)
+        assertFalse(controller.playbackState.value.isBuffering)
+
+        val loadsBefore = player.loaded.size
+        controller.togglePlayPause()
+        assertEquals(loadsBefore + 1, player.loaded.size)
+        assertNull(controller.playbackState.value.errorMessage)
+        assertTrue(controller.playbackState.value.isBuffering)
     }
 
     private fun attachPlayer() {
@@ -434,7 +471,7 @@ class PlaybackControllerTest {
         assertFalse(s.isPlaying)
         assertFalse(s.isBuffering)
         assertTrue(s.audioLevels.isEmpty())
-        assertEquals("YouTube playback error: VIDEO_NOT_PLAYABLE_IN_EMBEDDED_PLAYER", s.errorMessage)
+        assertTrue(s.errorMessage.orEmpty().contains("embedded playback", ignoreCase = true))
 
         controller.skipNext()
         assertNull("Starting a new track clears the previous error", controller.playbackState.value.errorMessage)
@@ -516,7 +553,7 @@ private class RecordingPlayer : YouTubePlayer {
     override fun setVolume(volumePercent: Int) {}
     override fun seekTo(time: Float) { seeks += time }
     override fun setPlaybackRate(playbackRate: PlayerConstants.PlaybackRate) {}
-    override fun toggleFullscreen() {}
+    override fun isMutedAsync(callback: BooleanProvider) { callback.accept(false) }
     override fun addListener(listener: YouTubePlayerListener): Boolean = true
     override fun removeListener(listener: YouTubePlayerListener): Boolean = true
 }

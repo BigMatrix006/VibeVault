@@ -1,13 +1,12 @@
 package com.vibevault.app.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import android.content.Intent
+import android.net.Uri
+import android.view.ViewGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +30,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
@@ -72,6 +73,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.options.IFramePlayerOptions
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.views.YouTubePlayerView
 import com.vibevault.app.core.model.PlaybackState
 import com.vibevault.app.core.model.RepeatMode
@@ -96,6 +98,7 @@ fun YouTubePlayerOverlay(
     onExpand: () -> Unit,
     onCollapse: () -> Unit,
     onTogglePlayPause: () -> Unit,
+    onRetry: () -> Unit = {},
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSeekTo: (Long) -> Unit,
@@ -110,16 +113,27 @@ fun YouTubePlayerOverlay(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    // Single persistent YouTubePlayerView instance across PiP Mini-Player and Full-Screen Now Playing
-    val ytPlayerView = remember {
+    // Single persistent YouTubePlayerView instance across PiP Mini-Player and Full-Screen Now Playing.
+    // Attach lifecycle observer BEFORE initialize() and use IFramePlayerOptions.Builder(context)
+    // so android-youtube-player 13.1.0+ sends the required app-package origin/Referer (fixes Error 153).
+    val ytPlayerView = remember(context, lifecycleOwner) {
         YouTubePlayerView(context).apply {
-            enableAutomaticInitialization = true
-            addYouTubePlayerListener(youtubeBridge.listener)
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            enableAutomaticInitialization = false
+            lifecycleOwner.lifecycle.addObserver(this)
+            val options = IFramePlayerOptions.Builder(context)
+                .controls(1)
+                .rel(0)
+                .ivLoadPolicy(3)
+                .build()
+            initialize(youtubeBridge.listener, true, options)
         }
     }
 
     DisposableEffect(ytPlayerView, lifecycleOwner) {
-        lifecycleOwner.lifecycle.addObserver(ytPlayerView)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(ytPlayerView)
             youtubeBridge.detach()
@@ -137,8 +151,28 @@ fun YouTubePlayerOverlay(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Minimized Mini-Player (pinned above Bottom Navigation Bar)
-        if (!isExpanded) {
+        // Mutually exclusive slots guarantee persistentYouTubeSlot is NEVER mounted twice
+        // simultaneously (preventing WebView detach/black-screen races during expand/collapse).
+        if (isExpanded) {
+            FullScreenNowPlaying(
+                track = track,
+                playbackState = playbackState,
+                dynamicColor = dynamicColor,
+                isLiked = isLiked,
+                onCollapse = onCollapse,
+                onTogglePlayPause = onTogglePlayPause,
+                onRetry = onRetry,
+                onSkipNext = onSkipNext,
+                onSkipPrevious = onSkipPrevious,
+                onSeekTo = onSeekTo,
+                onToggleShuffle = onToggleShuffle,
+                onCycleRepeat = onCycleRepeat,
+                onToggleLike = onToggleLike,
+                onOpenQueue = onOpenQueue,
+                onAddToPlaylist = { onAddToPlaylist(track) },
+                youtubeSlot = { persistentYouTubeSlot(it) }
+            )
+        } else {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -155,32 +189,6 @@ fun YouTubePlayerOverlay(
                     youtubeSlot = { persistentYouTubeSlot(it) }
                 )
             }
-        }
-
-        // Full-Screen Now Playing Sheet
-        AnimatedVisibility(
-            visible = isExpanded,
-            enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
-            exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            FullScreenNowPlaying(
-                track = track,
-                playbackState = playbackState,
-                dynamicColor = dynamicColor,
-                isLiked = isLiked,
-                onCollapse = onCollapse,
-                onTogglePlayPause = onTogglePlayPause,
-                onSkipNext = onSkipNext,
-                onSkipPrevious = onSkipPrevious,
-                onSeekTo = onSeekTo,
-                onToggleShuffle = onToggleShuffle,
-                onCycleRepeat = onCycleRepeat,
-                onToggleLike = onToggleLike,
-                onOpenQueue = onOpenQueue,
-                onAddToPlaylist = { onAddToPlaylist(track) },
-                youtubeSlot = { persistentYouTubeSlot(it) }
-            )
         }
     }
 }
@@ -321,6 +329,7 @@ private fun FullScreenNowPlaying(
     isLiked: Boolean,
     onCollapse: () -> Unit,
     onTogglePlayPause: () -> Unit,
+    onRetry: () -> Unit,
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSeekTo: (Long) -> Unit,
@@ -331,6 +340,7 @@ private fun FullScreenNowPlaying(
     onAddToPlaylist: () -> Unit,
     youtubeSlot: (@Composable (Modifier) -> Unit)?
 ) {
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     var isDraggingSlider by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
@@ -342,9 +352,12 @@ private fun FullScreenNowPlaying(
         (playbackState.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     }
 
+    // 100% opaque ObsidianBg base underneath the dynamic artwork gradient + pointer consumption
+    // so Home/Search/Vault screens underneath can NEVER visually bleed through or receive taps.
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .background(VibeColors.ObsidianBg)
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
@@ -355,6 +368,14 @@ private fun FullScreenNowPlaying(
                     )
                 )
             )
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        event.changes.forEach { it.consume() }
+                    }
+                }
+            }
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -410,6 +431,20 @@ private fun FullScreenNowPlaying(
                         .background(Color.Black)
                 ) {
                     youtubeSlot(Modifier.fillMaxSize())
+                }
+                playbackState.errorMessage?.let { err ->
+                    PlaybackErrorRecoveryCard(
+                        errorMessage = err,
+                        onRetry = onRetry,
+                        onSkipNext = onSkipNext,
+                        onOpenInYouTube = {
+                            val ytIntent = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://www.youtube.com/watch?v=${track.externalId}")
+                            )
+                            runCatching { context.startActivity(ytIntent) }
+                        }
+                    )
                 }
             } else {
                 Box(
@@ -649,6 +684,109 @@ private fun FullScreenNowPlaying(
                         )
                         Text(
                             text = "Up Next",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = VibeColors.TextPrimary
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaybackErrorRecoveryCard(
+    errorMessage: String,
+    onRetry: () -> Unit,
+    onSkipNext: () -> Unit,
+    onOpenInYouTube: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, VibeColors.YouTubeCrimson.copy(alpha = 0.5f), RoundedCornerShape(14.dp)),
+        shape = RoundedCornerShape(14.dp),
+        color = VibeColors.SurfaceCard
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = errorMessage,
+                color = VibeColors.YouTubeCrimson,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    onClick = onRetry,
+                    shape = RoundedCornerShape(18.dp),
+                    color = VibeColors.Emerald
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Retry playback",
+                            tint = Color.Black,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Retry",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.Black
+                        )
+                    }
+                }
+                Surface(
+                    onClick = onSkipNext,
+                    shape = RoundedCornerShape(18.dp),
+                    color = VibeColors.SurfaceElevated
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SkipNext,
+                            contentDescription = "Skip track",
+                            tint = VibeColors.TextPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Skip",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = VibeColors.TextPrimary
+                        )
+                    }
+                }
+                Surface(
+                    onClick = onOpenInYouTube,
+                    shape = RoundedCornerShape(18.dp),
+                    color = VibeColors.SurfaceElevated
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                            contentDescription = "Open in YouTube",
+                            tint = VibeColors.YouTubeCrimson,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "YouTube",
                             style = MaterialTheme.typography.labelLarge,
                             color = VibeColors.TextPrimary
                         )

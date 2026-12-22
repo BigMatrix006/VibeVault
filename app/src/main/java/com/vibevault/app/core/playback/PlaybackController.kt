@@ -8,7 +8,9 @@ import com.vibevault.app.core.model.RepeatMode
 import com.vibevault.app.core.model.Track
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,7 +27,8 @@ import kotlin.random.Random
  * save/restore, queue mutations, and playback-synced visualizer levels.
  */
 class PlaybackController(
-    private val repository: OnlineMusicRepository
+    private val repository: OnlineMusicRepository,
+    private val bufferingTimeoutMs: Long = DEFAULT_BUFFERING_TIMEOUT_MS
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -36,6 +39,7 @@ class PlaybackController(
     val queueState: StateFlow<QueueState> = _queueState.asStateFlow()
 
     private val visitedShuffleIndices = mutableSetOf<Int>()
+    private var bufferingTimeoutJob: Job? = null
     @Volatile
     private var likedIdsCache: Set<String> = emptySet()
 
@@ -64,6 +68,10 @@ class PlaybackController(
 
     val youtubeBridge = YouTubePlayerBridge(
         onStateChanged = { isPlaying, isBuffering ->
+            if (isPlaying || !isBuffering) {
+                bufferingTimeoutJob?.cancel()
+                bufferingTimeoutJob = null
+            }
             _playbackState.update {
                 it.copy(
                     isPlaying = isPlaying,
@@ -82,8 +90,14 @@ class PlaybackController(
                 )
             }
         },
-        onTrackEnded = { handleTrackEnded() },
+        onTrackEnded = {
+            bufferingTimeoutJob?.cancel()
+            bufferingTimeoutJob = null
+            handleTrackEnded()
+        },
         onError = { msg ->
+            bufferingTimeoutJob?.cancel()
+            bufferingTimeoutJob = null
             _playbackState.update {
                 it.copy(isPlaying = false, isBuffering = false, audioLevels = emptyList(), errorMessage = msg)
             }
@@ -160,7 +174,21 @@ class PlaybackController(
             }
             return
         }
-        if (state.isPlaying) youtubeBridge.pause() else youtubeBridge.play()
+        when {
+            state.errorMessage != null -> retryCurrentTrack()
+            state.isPlaying -> youtubeBridge.pause()
+            state.isBuffering || !youtubeBridge.isReady -> {
+                youtubeBridge.loadVideo(state.currentTrack.externalId)
+                scheduleBufferingWatchdog(state.currentTrack.id)
+            }
+            else -> youtubeBridge.play()
+        }
+    }
+
+    fun retryCurrentTrack() {
+        if (_queueState.value.currentTrack != null) {
+            startTrackAtCurrentIndex()
+        }
     }
 
     fun seekTo(positionMs: Long) {
@@ -256,6 +284,25 @@ class PlaybackController(
             )
         }
         youtubeBridge.loadVideo(track.externalId)
+        scheduleBufferingWatchdog(track.id)
+    }
+
+    private fun scheduleBufferingWatchdog(trackId: String) {
+        bufferingTimeoutJob?.cancel()
+        if (bufferingTimeoutMs <= 0L) return
+        bufferingTimeoutJob = scope.launch {
+            delay(bufferingTimeoutMs)
+            _playbackState.update { state ->
+                if (state.currentTrack?.id == trackId && state.isBuffering && !state.isPlaying && state.errorMessage == null) {
+                    state.copy(
+                        isBuffering = false,
+                        errorMessage = "Playback is taking longer than expected. Tap Retry, Skip, or Open in YouTube."
+                    )
+                } else {
+                    state
+                }
+            }
+        }
     }
 
     private fun persistQueue(tracks: List<Track>) {
@@ -268,5 +315,9 @@ class PlaybackController(
             val raw = abs(sin(t * (0.7 + band * 0.19) + band * 0.85)).toFloat()
             (0.18f + raw * 0.82f).coerceIn(0.12f, 1.0f)
         }
+    }
+
+    companion object {
+        const val DEFAULT_BUFFERING_TIMEOUT_MS = 12_000L
     }
 }
