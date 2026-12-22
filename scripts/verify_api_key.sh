@@ -50,18 +50,20 @@ elif [[ -z "$KEY" ]]; then
 else
   BODY="$(mktemp)"
   trap 'rm -f "$BODY"' EXIT
-  # Key passed via curl config on stdin so it never appears in the process list or output.
-  CODE="$(printf 'url = "https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=3&q=music"\n' | \
+  # Quota-friendly probe: videos.list?chart=mostPopular costs 1 unit (search.list would cost 100 units
+  # of the separate 100-searches/day bucket). Key passed via curl config on stdin so it never appears
+  # in the process list or output.
+  CODE="$(printf 'url = "https://www.googleapis.com/youtube/v3/videos?part=snippet&chart=mostPopular&maxResults=1"\n' | \
     curl -sS -G --max-time 20 -o "$BODY" -w '%{http_code}' -K - --data-urlencode "key=$KEY" 2>/dev/null || echo "000")"
   if [[ "$CODE" == "200" ]]; then
     COUNT="$(python3 -c 'import json,sys
 try:
-  d=json.load(open(sys.argv[1])); print(sum(1 for i in d.get("items",[]) if i.get("id",{}).get("videoId")))
+  d=json.load(open(sys.argv[1])); print(sum(1 for i in d.get("items",[]) if isinstance(i.get("id"), str) and i.get("id")))
 except Exception: print(0)' "$BODY")"
-    if [[ "$COUNT" -gt 0 ]]; then pass "Live YouTube Data API v3 search.list returned HTTP 200 with $COUNT embeddable results"
-    else fail "Live YouTube Data API v3 search.list returned HTTP 200 but no embeddable results"; fi
+    if [[ "$COUNT" -gt 0 ]]; then pass "Live YouTube Data API v3 videos.list (mostPopular chart, 1 quota unit) returned HTTP 200 with $COUNT video(s)"
+    else fail "Live YouTube Data API v3 videos.list returned HTTP 200 but no videos"; fi
   else
-    fail "Live YouTube Data API v3 search.list failed with HTTP $CODE"
+    fail "Live YouTube Data API v3 videos.list failed with HTTP $CODE"
   fi
 fi
 

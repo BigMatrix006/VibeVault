@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Master VibeVault verification suite.
 # Usage: scripts/verify_all.sh [--offline]   (--offline skips the live YouTube API call)
+# Step 5 (api-key -> scripts/verify_api_key.sh) probes videos.list?part=snippet&chart=mostPopular&maxResults=1
+# (1 quota unit) instead of the 100-unit search.list, so builds never consume the 100-searches/day bucket.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
