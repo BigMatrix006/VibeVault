@@ -1083,9 +1083,13 @@ private fun PlaybackErrorRecoveryCard(
 private const val FULLSCREEN_CONTROLS_AUTO_HIDE_MS = 3500L
 
 /**
- * Full-screen music video controls: a minimal translucent overlay with a top gradient
- * (Exit Full-Screen / Minimize, title + artist, Rotate, Save to Vault) and a bottom gradient
- * (seek bar with live time, Previous / Play-Pause / Next, Up Next). The center of the video stays
+ * Full-screen music video controls: an overlay with a solid opaque Black Onyx top header
+ * (Exit Full-Screen / Minimize, title + artist, Rotate, Save to Vault) and a solid opaque Black Onyx
+ * bottom control dock (seek bar with live time, Previous / Play-Pause / Next, Up Next). Even with
+ * controls(0), YouTube's IFrame player can still paint its own title/channel bar at the top of the
+ * player viewport and its watermark / caption strip at the bottom; the opaque Onyx chrome is drawn
+ * above the persistent player container, so that native YouTube text can never bleed through behind
+ * VibeVault's title, artist or action pills. The center of the video stays
  * clear. Controls auto-hide after ~3.5s of playback; tapping the dedicated toggle button in the top
  * bar hides them, and the slim edge strips reveal them again, so the YouTube player itself keeps
  * receiving its own touches (play/pause, YouTube controls, branding) untouched.
@@ -1237,16 +1241,16 @@ private fun FullScreenVideoOverlay(
 
         if (controlsVisible) {
             Box(modifier = Modifier.fillMaxSize()) {
-                // Top gradient bar
-                Row(
+                // Top gradient bar (now solid opaque Black Onyx header): fully covers YouTube's native title/channel bar.
+                Column(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent)
-                            )
-                        )
+                        .background(VibeColors.OnyxDeep)
+                ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                         .statusBarsPadding()
                         .displayCutoutPadding()
@@ -1349,17 +1353,33 @@ private fun FullScreenVideoOverlay(
                         )
                     }
                 }
+                // Subtle Brushed Platinum bottom hairline separating the header from the video.
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(VibeBrushes.brushedPlatinumBorder(0.42f))
+                )
+                }
 
-                // Bottom gradient bar: time + seek bar, balanced transport row, secondary pill row.
+                // Bottom gradient bar (now solid opaque Black Onyx control dock): fully covers YouTube's native watermark
+                // and bottom caption strip so they never bleed behind the seek bar or action pills.
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f))
-                            )
-                        )
+                        .background(VibeColors.OnyxDeep)
+                ) {
+                // Subtle Brushed Platinum top hairline separating the dock from the video.
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(VibeBrushes.brushedPlatinumBorder(0.42f))
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                         .navigationBarsPadding()
                         .displayCutoutPadding()
@@ -1516,7 +1536,9 @@ private fun FullScreenVideoOverlay(
                             },
                             shape = RoundedCornerShape(20.dp),
                             color = VibeColors.SmokedGlass.copy(alpha = 0.88f),
-                            modifier = Modifier.border(0.85.dp, VibeBrushes.motherOfPearlInlay(0.42f), RoundedCornerShape(20.dp))
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .border(0.85.dp, VibeBrushes.motherOfPearlInlay(0.42f), RoundedCornerShape(20.dp))
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1546,7 +1568,9 @@ private fun FullScreenVideoOverlay(
                             },
                             shape = RoundedCornerShape(20.dp),
                             color = VibeColors.SmokedGlass.copy(alpha = 0.88f),
-                            modifier = Modifier.border(
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .border(
                                 width = 0.8.dp,
                                 brush = if (speedSleepActive) VibeBrushes.motherOfPearlInlay(0.55f) else VibeBrushes.brushedPlatinumBorder(0.38f),
                                 shape = RoundedCornerShape(20.dp)
@@ -1579,7 +1603,9 @@ private fun FullScreenVideoOverlay(
                             onClick = onOpenQueue,
                             shape = RoundedCornerShape(20.dp),
                             color = VibeColors.SmokedGlass.copy(alpha = 0.88f),
-                            modifier = Modifier.border(0.75.dp, VibeBrushes.brushedPlatinumBorder(0.42f), RoundedCornerShape(20.dp))
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .border(0.75.dp, VibeBrushes.brushedPlatinumBorder(0.42f), RoundedCornerShape(20.dp))
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1602,6 +1628,7 @@ private fun FullScreenVideoOverlay(
                             }
                         }
                     }
+                }
                 }
             }
         }
