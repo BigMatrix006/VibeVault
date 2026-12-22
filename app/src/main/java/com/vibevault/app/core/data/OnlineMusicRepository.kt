@@ -16,8 +16,15 @@ import kotlinx.coroutines.flow.map
 
 class OnlineMusicRepository(
     private val dao: VibeVaultDao,
-    private val youtubeClient: YouTubeDataApiClient
+    private val youtubeClient: YouTubeDataApiClient,
+    private val trendingTtlMs: Long = TRENDING_TTL_MS,
+    private val clock: () -> Long = { System.currentTimeMillis() }
 ) {
+    private data class TrendingEntry(val tracks: List<Track>, val cachedAtMs: Long)
+
+    // In-memory TTL cache for YouTube trending charts keyed by requested limit.
+    private val trendingCache = java.util.concurrent.ConcurrentHashMap<Int, TrendingEntry>()
+
     fun hasYouTubeApiKey(): Boolean = youtubeClient.hasConfiguredApiKey()
 
     fun observeLikedTracks(): Flow<List<Track>> =
@@ -73,8 +80,30 @@ class OnlineMusicRepository(
         runCatching { dao.searchSavedTracksFts(ftsQuery, limit).map { it.toDomain() } }
             .getOrDefault(emptyList())
 
-    suspend fun getTrendingMusic(limit: Int = 20): Result<List<Track>> =
-        youtubeClient.getTrendingMusicVideos(limit)
+    /**
+     * Trending music with an in-memory TTL fast path: reopening Home or switching tabs returns
+     * the cached chart instantly without re-hitting YouTube Data API v3 (also saves quota).
+     * Pass [forceRefresh] = true (e.g. user taps Refresh) to bypass the cache.
+     * Failures are never cached.
+     */
+    suspend fun getTrendingMusic(limit: Int = 20, forceRefresh: Boolean = false): Result<List<Track>> {
+        if (!forceRefresh) {
+            trendingCache[limit]?.let { entry ->
+                if (clock() - entry.cachedAtMs <= trendingTtlMs) return Result.success(entry.tracks)
+                trendingCache.remove(limit, entry)
+            }
+        }
+        val result = youtubeClient.getTrendingMusicVideos(limit)
+        result.onSuccess { tracks ->
+            if (tracks.isNotEmpty()) trendingCache[limit] = TrendingEntry(tracks, clock())
+        }
+        return result
+    }
+
+    /** Drops all cached trending charts (e.g. after the API key changes). */
+    fun invalidateTrendingCache() {
+        trendingCache.clear()
+    }
 
     suspend fun searchOnline(
         query: String,
@@ -147,5 +176,10 @@ class OnlineMusicRepository(
     suspend fun removeTrackFromPlaylist(playlistId: Long, trackId: String) {
         dao.removeTrackFromPlaylist(playlistId, trackId)
         dao.touchPlaylist(playlistId)
+    }
+
+    companion object {
+        /** Trending charts refresh at most every 10 minutes unless force-refreshed. */
+        const val TRENDING_TTL_MS: Long = 10 * 60 * 1000L
     }
 }

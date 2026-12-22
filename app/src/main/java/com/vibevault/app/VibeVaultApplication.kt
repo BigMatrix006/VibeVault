@@ -2,21 +2,28 @@ package com.vibevault.app
 
 import android.app.Application
 import android.content.Context
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import com.vibevault.app.core.data.OnlineMusicRepository
 import com.vibevault.app.core.data.local.VibeVaultDatabase
+import com.vibevault.app.core.network.NetworkClientFactory
+import com.vibevault.app.core.network.NetworkPreWarmer
 import com.vibevault.app.core.network.YouTubeDataApiClient
 import com.vibevault.app.core.playback.PlaybackController
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
-import java.util.concurrent.TimeUnit
 
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("vibevault_prefs", Context.MODE_PRIVATE)
 
-    val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .build()
+    /** One shared, latency-tuned HTTP/2 client for the YouTube Data API and Coil image loading. */
+    val httpClient: OkHttpClient = NetworkClientFactory.create(appContext)
 
     val database: VibeVaultDatabase = VibeVaultDatabase.build(appContext)
     val youtubeClient = YouTubeDataApiClient(
@@ -30,12 +37,55 @@ class AppContainer(context: Context) {
     val playbackController = PlaybackController(repository)
 }
 
-class VibeVaultApplication : Application() {
+class VibeVaultApplication : Application(), ImageLoaderFactory {
     lateinit var container: AppContainer
         private set
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        preWarmNetworkConnections()
+    }
+
+    /**
+     * Fast image loading: reuse the shared HTTP/2 client (16 concurrent requests per host),
+     * keep a generous memory + disk cache, and ignore server cache headers because YouTube
+     * thumbnail URLs are immutable per videoId.
+     */
+    override fun newImageLoader(): ImageLoader = buildImageLoader(this, container.httpClient)
+
+    /** Background DNS + TLS/HTTP2 pre-warm for every host the app uses; never blocks startup. */
+    private fun preWarmNetworkConnections() {
+        appScope.launch {
+            runCatching { NetworkPreWarmer.preWarm(container.httpClient) }
+        }
+    }
+
+    companion object {
+        const val IMAGE_MEMORY_CACHE_PERCENT = 0.25
+        const val IMAGE_DISK_CACHE_BYTES = 100L * 1024L * 1024L
+        const val IMAGE_DISK_CACHE_DIR = "image_cache"
+
+        fun buildImageLoader(context: Context, httpClient: OkHttpClient): ImageLoader {
+            val appContext = context.applicationContext
+            return ImageLoader.Builder(appContext)
+                .okHttpClient { httpClient }
+                .memoryCache {
+                    MemoryCache.Builder(appContext)
+                        .maxSizePercent(IMAGE_MEMORY_CACHE_PERCENT)
+                        .build()
+                }
+                .diskCache {
+                    DiskCache.Builder()
+                        .directory(appContext.cacheDir.resolve(IMAGE_DISK_CACHE_DIR))
+                        .maxSizeBytes(IMAGE_DISK_CACHE_BYTES)
+                        .build()
+                }
+                .respectCacheHeaders(false)
+                .crossfade(true)
+                .build()
+        }
     }
 }

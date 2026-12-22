@@ -25,6 +25,10 @@ abstract class VibeVaultDatabase : RoomDatabase() {
             context.applicationContext,
             VibeVaultDatabase::class.java,
             "vibevault.db"
-        ).fallbackToDestructiveMigration().build()
+        )
+            // Write-ahead logging: concurrent reads (search / library flows) never block behind writes.
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .fallbackToDestructiveMigration()
+            .build()
     }
 }

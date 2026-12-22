@@ -99,7 +99,7 @@ fun VibeVaultApp(container: AppContainer) {
         }
         isDiscoveryLoading = true
         discoveryError = null
-        val result = container.repository.getTrendingMusic(24)
+        val result = container.repository.getTrendingMusic(24, forceRefresh = refreshTrigger > 0)
         result.onSuccess { list ->
             trendingTracks = list
         }.onFailure { err ->
