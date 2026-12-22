@@ -1,0 +1,113 @@
+name: VibeVault Android CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build, test & verify APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Resolve Android SDK
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK/build-tools" ]; then
+            echo "::error::Android SDK build-tools not found at $SDK"
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "Android SDK: $SDK"
+          ls "$SDK/build-tools"
+
+      - name: Inject optional YouTube API key
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: |
+          # Write only when non-empty; never print the value. CI builds fine without it.
+          if [ -n "${YOUTUBE_API_KEY:-}" ]; then
+            umask 077
+            printf 'YOUTUBE_API_KEY=%s\n' "$YOUTUBE_API_KEY" >> local.properties
+            echo "YOUTUBE_API_KEY secret detected; written to gitignored local.properties"
+          else
+            echo "No YOUTUBE_API_KEY secret configured; building without it"
+          fi
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Run unit tests and assemble debug APK
+        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon --stacktrace
+
+      - name: Verify APK (compliance & integrity gate)
+        run: bash scripts/verify_apk.sh app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Confirm no secrets are tracked
+        run: |
+          if git ls-files --error-unmatch local.properties >/dev/null 2>&1; then
+            echo "::error::local.properties is tracked by git"
+            exit 1
+          fi
+          echo "local.properties is untracked"
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: VibeVault-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload unit test report (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: VibeVault-unit-test-report
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Prepare release assets (version tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          mkdir -p release
+          cp app/build/outputs/apk/debug/app-debug.apk "release/VibeVault-${GITHUB_REF_NAME}.apk"
+          (cd release && sha256sum "VibeVault-${GITHUB_REF_NAME}.apk" > "VibeVault-${GITHUB_REF_NAME}.apk.sha256" && cat "VibeVault-${GITHUB_REF_NAME}.apk.sha256")
+
+      - name: Publish GitHub Release (version tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: VibeVault ${{ github.ref_name }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            release/VibeVault-${{ github.ref_name }}.apk
+            release/VibeVault-${{ github.ref_name }}.apk.sha256
