@@ -34,6 +34,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Equalizer
+import com.vibevault.app.core.entitlement.PlayerDownloadAction
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
@@ -404,7 +408,11 @@ fun VideoQualitySheet(
     onToggleEnhancement: () -> Unit = onDismiss,
     isOfflineTrack: Boolean = false,
     onOpenInYouTube: (() -> Unit)? = null,
-    copyLinkUrl: String? = null
+    copyLinkUrl: String? = null,
+    downloadAction: PlayerDownloadAction? = null,
+    onDownloadAction: (() -> Unit)? = null,
+    onOpenAudioEq: (() -> Unit)? = null,
+    audioEqEnabled: Boolean = false
 ) {
     val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
@@ -645,6 +653,51 @@ fun VideoQualitySheet(
                     }
                 }
               }
+            }
+
+            // Rare Materials Offline / Download + Audio EQ pills (single-line, equal width, zero overlap).
+            if ((downloadAction != null && onDownloadAction != null) || onOpenAudioEq != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (downloadAction != null && onDownloadAction != null) {
+                        val alreadyOffline = downloadAction == PlayerDownloadAction.ALREADY_OFFLINE
+                        RareMaterialsSheetPill(
+                            icon = if (alreadyOffline) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                            label = when (downloadAction) {
+                                PlayerDownloadAction.ALREADY_OFFLINE -> "Saved Offline"
+                                PlayerDownloadAction.OPEN_IN_YOUTUBE_PARTNER -> "Offline"
+                                PlayerDownloadAction.SHOW_UPGRADE -> "Offline • Pro"
+                            },
+                            contentDescription = when (downloadAction) {
+                                PlayerDownloadAction.ALREADY_OFFLINE -> "Already saved in the Offline Library"
+                                PlayerDownloadAction.OPEN_IN_YOUTUBE_PARTNER -> "Offline with YouTube Premium"
+                                PlayerDownloadAction.SHOW_UPGRADE -> "Offline downloads need VibeVault Pro"
+                            },
+                            highlighted = alreadyOffline,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onDownloadAction()
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (onOpenAudioEq != null) {
+                        RareMaterialsSheetPill(
+                            icon = Icons.Rounded.Equalizer,
+                            label = if (audioEqEnabled) "Audio EQ • On" else "Audio EQ",
+                            contentDescription = "Audio Enhancement and EQ",
+                            highlighted = audioEqEnabled,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenAudioEq()
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
 
             Text(
@@ -1074,5 +1127,54 @@ private fun EnhancementSlider(
             ),
             modifier = Modifier.fillMaxWidth().height(32.dp)
         )
+    }
+}
+
+/** Rare Materials pill used for the Offline / Download and Audio EQ actions in the Quality sheet. */
+@Composable
+private fun RareMaterialsSheetPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    contentDescription: String,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(24.dp)
+    Surface(
+        onClick = onClick,
+        shape = shape,
+        color = VibeColors.OnyxDeep,
+        modifier = modifier
+            .height(46.dp)
+            .border(
+                width = 0.9.dp,
+                brush = if (highlighted) VibeBrushes.motherOfPearlInlay(0.72f) else VibeBrushes.brushedPlatinumBorder(0.52f),
+                shape = shape
+            )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp)
+                .background(VibeColors.SmokedGlass.copy(alpha = 0.72f))
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (highlighted) VibeColors.EmeraldGlow else VibeColors.PearlWarm,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(brush = VibeBrushes.motherOfPearlTextBrush),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }

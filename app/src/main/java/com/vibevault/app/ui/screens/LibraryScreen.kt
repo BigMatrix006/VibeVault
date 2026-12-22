@@ -43,6 +43,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -118,10 +120,17 @@ fun LibraryScreen(
     onDismissDownloadError: () -> Unit = {},
     onAddOfflineToQueue: (Track) -> Unit = {},
     onDeleteOfflineTrack: (Track) -> Unit = {},
-    openOfflineTabTick: Int = 0
+    openOfflineTabTick: Int = 0,
+    proBadgeLabel: String? = null,
+    onOpenPro: (() -> Unit)? = null,
+    onReplayWelcome: (() -> Unit)? = null,
+    offlineActionsLocked: Boolean = false,
+    onOfflineLocked: () -> Unit = {}
 ) {
     var activeTab by remember { mutableStateOf(VaultTab.MOOD_VAULTS) }
     var showDirectUrlSheet by remember { mutableStateOf(false) }
+    // Free plan: offline import / direct-URL download open the VibeVault Pro sheet instead.
+    val gatedImportOfflineFiles: () -> Unit = { if (offlineActionsLocked) onOfflineLocked() else onImportOfflineFiles() }
     LaunchedEffect(openOfflineTabTick) {
         if (openOfflineTabTick > 0) activeTab = VaultTab.OFFLINE
     }
@@ -392,6 +401,36 @@ fun LibraryScreen(
                     tint = VibeColors.EmeraldGlow,
                     modifier = Modifier.padding(10.dp).size(20.dp)
                 )
+            }
+        }
+
+        // Rare Materials action pills: VibeVault Pro / Admin status + Welcome / Admira's Vault replay.
+        if (onOpenPro != null || onReplayWelcome != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (onOpenPro != null) {
+                    VaultHeaderPill(
+                        icon = Icons.Rounded.WorkspacePremium,
+                        label = proBadgeLabel ?: "VibeVault Pro",
+                        contentDescription = "VibeVault Pro and Admin access",
+                        highlighted = true,
+                        onClick = onOpenPro
+                    )
+                }
+                if (onReplayWelcome != null) {
+                    VaultHeaderPill(
+                        icon = Icons.Rounded.AutoAwesome,
+                        label = "Welcome / Admira's Vault",
+                        contentDescription = "Replay the Welcome and Admira's Vault onboarding",
+                        highlighted = false,
+                        onClick = onReplayWelcome
+                    )
+                }
             }
         }
 
@@ -734,8 +773,8 @@ fun LibraryScreen(
                         isPlaying = isPlaying,
                         bottomSpacer = bottomSpacer,
                         fileSizeProvider = fileSizeProvider,
-                        onImportFiles = onImportOfflineFiles,
-                        onOpenDownloadSheet = { showDirectUrlSheet = true },
+                        onImportFiles = gatedImportOfflineFiles,
+                        onOpenDownloadSheet = { if (offlineActionsLocked) onOfflineLocked() else showDirectUrlSheet = true },
                         onDismissError = onDismissDownloadError,
                         onPlayTrack = { track -> onPlayTrack(track, offlineTracks) },
                         onAddToQueue = onAddOfflineToQueue,
@@ -1310,6 +1349,55 @@ private fun DirectUrlDownloadSheet(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+    }
+}
+
+/** Compact Rare Materials header pill: Black Onyx + Smoked Glass with Brushed Platinum / Mother-of-Pearl hairline. */
+@Composable
+private fun VaultHeaderPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    contentDescription: String,
+    highlighted: Boolean,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(18.dp)
+    Surface(
+        onClick = onClick,
+        shape = shape,
+        color = VibeColors.OnyxDeep,
+        modifier = Modifier
+            .height(34.dp)
+            .border(
+                width = 0.8.dp,
+                brush = if (highlighted) VibeBrushes.motherOfPearlInlay(0.62f) else VibeBrushes.brushedPlatinumBorder(0.46f),
+                shape = shape
+            )
+    ) {
+        Row(
+            modifier = Modifier
+                .height(34.dp)
+                .background(VibeColors.SmokedGlass.copy(alpha = 0.78f))
+                .padding(horizontal = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (highlighted) VibeColors.PearlWarm else VibeColors.PlatinumBright,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    brush = if (highlighted) VibeBrushes.motherOfPearlTextBrush else VibeBrushes.platinumTextBrush
+                ),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

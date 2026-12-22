@@ -83,6 +83,18 @@ import com.vibevault.app.ui.theme.rememberDynamicTrackColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.DisposableEffect
+import com.vibevault.app.core.entitlement.EntitlementManager
+import com.vibevault.app.core.entitlement.SharedPreferencesEntitlementStore
+import com.vibevault.app.core.entitlement.DownloadEligibility
+import com.vibevault.app.core.entitlement.SubscriptionTier
+import com.vibevault.app.core.entitlement.PlayerDownloadAction
+import com.vibevault.app.ui.subscription.VibeVaultProSheet
+import com.vibevault.app.core.audio.AudioEnhancerEngine
+import com.vibevault.app.core.audio.AudioEnhanceStore
+import com.vibevault.app.ui.components.AudioEnhanceSheet
+import com.vibevault.app.core.onboarding.OnboardingManager
+import com.vibevault.app.ui.onboarding.OnboardingOverlay
 
 @Composable
 fun VibeVaultApp(container: AppContainer) {
@@ -332,6 +344,58 @@ fun VibeVaultApp(container: AppContainer) {
     // ---- Compact floating VibeVault Agent (account-scoped long-term memory) ----
     val agentMemoryStore = container.agentMemoryStore
     var agentMemory by remember { mutableStateOf(agentMemoryStore.loadActive()) }
+
+    // ---- VibeVault Pro entitlements (Admin free access, Pro bundle, QA tier preview) ----
+    val entitlementManager = remember(appContext) {
+        EntitlementManager(SharedPreferencesEntitlementStore(appContext))
+    }
+    val entitlementState by entitlementManager.state.collectAsStateWithLifecycle()
+    var showProSheet by remember { mutableStateOf(false) }
+    // The owner's own device defaults to Admin free access until another (non-admin) account connects.
+    LaunchedEffect(agentMemory.profile.accountId, agentMemory.profile.displayName, agentMemory.profile.accountHandle) {
+        val profile = agentMemory.profile
+        if (profile.isGuest) {
+            entitlementManager.recognizeAccount("Big Matrix", "BigMatrix")
+        } else {
+            entitlementManager.recognizeAccount(profile.displayName, profile.accountHandle)
+        }
+    }
+    val offlineImportAllowed = EntitlementManager.canImportOfflineMedia(entitlementState) ==
+        DownloadEligibility.ALLOWED_OFFLINE_DIRECT
+
+    // ---- Audio Enhancement & EQ (attached only to the app-owned offline MediaPlayer session) ----
+    val audioEnhancerEngine = remember { AudioEnhancerEngine() }
+    val audioEnhanceStore = remember(appContext) { AudioEnhanceStore(appContext) }
+    var audioEnhanceConfig by remember { mutableStateOf(audioEnhanceStore.load()) }
+    var showAudioEqSheet by remember { mutableStateOf(false) }
+    var audioHardwareAttached by remember { mutableStateOf(false) }
+    LaunchedEffect(audioEnhanceConfig) { audioEnhancerEngine.apply(audioEnhanceConfig) }
+    val offlineAudioSessionActive = currentTrack?.isOffline == true
+    LaunchedEffect(offlineAudioSessionActive, currentTrack?.id) {
+        val bridge = container.playbackController.offlineBridge
+        if (!offlineAudioSessionActive) {
+            audioEnhancerEngine.release()
+            audioHardwareAttached = false
+            return@LaunchedEffect
+        }
+        while (true) {
+            val sessionId = bridge.audioSessionId
+            if (sessionId > 0 && audioEnhancerEngine.attachedSession != sessionId) {
+                audioEnhancerEngine.attachToSession(sessionId)
+            } else if (sessionId <= 0 && audioEnhancerEngine.isHardwareAttached) {
+                audioEnhancerEngine.release()
+            }
+            audioHardwareAttached = audioEnhancerEngine.isHardwareAttached
+            delay(500L)
+        }
+    }
+    DisposableEffect(audioEnhancerEngine) {
+        onDispose { audioEnhancerEngine.release() }
+    }
+
+    // ---- Personalized first-launch onboarding (incl. "Admira's Vault" edition) ----
+    val onboardingManager = remember(appContext) { OnboardingManager(appContext) }
+    var showOnboarding by remember { mutableStateOf(onboardingManager.shouldShowOnboarding()) }
     var agentMemoryVersion by remember { mutableIntStateOf(0) }
     var agentOpen by remember { mutableStateOf(false) }
     var agentThinking by remember { mutableStateOf(false) }
@@ -641,9 +705,16 @@ fun VibeVaultApp(container: AppContainer) {
                         downloadProgress = downloadProgress,
                         fileSizeProvider = { t -> container.offlineMediaRepository.getFileSizeBytes(t) },
                         onImportOfflineFiles = {
-                            importOfflineLauncher.launch(arrayOf("audio/mpeg", "audio/*", "video/mp4"))
+                            if (offlineImportAllowed) {
+                                importOfflineLauncher.launch(arrayOf("audio/mpeg", "audio/*", "video/mp4"))
+                            } else {
+                                showProSheet = true
+                            }
                         },
                         onDownloadDirectUrl = { url ->
+                          if (!offlineImportAllowed) {
+                            showProSheet = true
+                          } else {
                             scope.launch {
                                 val res = container.offlineMediaRepository.downloadDirectUrl(url)
                                 res.onSuccess { saved ->
@@ -653,6 +724,7 @@ fun VibeVaultApp(container: AppContainer) {
                                     )
                                 }
                             }
+                          }
                         },
                         onDismissDownloadError = { container.offlineMediaRepository.clearDownloadError() },
                         onAddOfflineToQueue = { offlineTrack ->
@@ -670,7 +742,19 @@ fun VibeVaultApp(container: AppContainer) {
                                 container.offlineMediaRepository.deleteOfflineTrack(offlineTrack)
                             }
                         },
-                        openOfflineTabTick = openOfflineTabTick
+                        openOfflineTabTick = openOfflineTabTick,
+                        proBadgeLabel = when (entitlementState.effectiveTier) {
+                            SubscriptionTier.ADMIN_FREE -> "Admin • Free"
+                            SubscriptionTier.PRO_BUNDLE -> "Pro • Active"
+                            SubscriptionTier.FREE -> "VibeVault Pro"
+                        },
+                        onOpenPro = { showProSheet = true },
+                        onReplayWelcome = {
+                            onboardingManager.resetOnboarding()
+                            showOnboarding = true
+                        },
+                        offlineActionsLocked = !offlineImportAllowed,
+                        onOfflineLocked = { showProSheet = true }
                     )
                 }
 
@@ -721,7 +805,22 @@ fun VibeVaultApp(container: AppContainer) {
                     }
                     showVideoQualitySheet = true
                 },
-                landscapeRequestTick = landscapeRequestTick
+                landscapeRequestTick = landscapeRequestTick,
+                downloadAction = currentTrack?.let { EntitlementManager.playerDownloadAction(it, entitlementState) },
+                onDownloadAction = currentTrack?.let { dlTrack ->
+                    {
+                        when (EntitlementManager.playerDownloadAction(dlTrack, entitlementState)) {
+                            PlayerDownloadAction.ALREADY_OFFLINE -> scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    dlTrack.title + " is already saved in your Offline Library.",
+                                    duration = SnackbarDuration.Short
+                                )
+                            }
+                            PlayerDownloadAction.OPEN_IN_YOUTUBE_PARTNER,
+                            PlayerDownloadAction.SHOW_UPGRADE -> showProSheet = true
+                        }
+                    }
+                }
             )
         }
 
@@ -798,7 +897,51 @@ fun VibeVaultApp(container: AppContainer) {
                         runCatching { appContext.startActivity(intent) }
                     }
                 },
-                copyLinkUrl = currentTrack?.shareableUrl()
+                copyLinkUrl = currentTrack?.shareableUrl(),
+                downloadAction = currentTrack?.let { EntitlementManager.playerDownloadAction(it, entitlementState) },
+                onDownloadAction = currentTrack?.let { dlTrack ->
+                    {
+                        when (EntitlementManager.playerDownloadAction(dlTrack, entitlementState)) {
+                            PlayerDownloadAction.ALREADY_OFFLINE -> scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    dlTrack.title + " is already saved in your Offline Library.",
+                                    duration = SnackbarDuration.Short
+                                )
+                            }
+                            PlayerDownloadAction.OPEN_IN_YOUTUBE_PARTNER,
+                            PlayerDownloadAction.SHOW_UPGRADE -> {
+                                showVideoQualitySheet = false
+                                showProSheet = true
+                            }
+                        }
+                    }
+                },
+                onOpenAudioEq = {
+                    showVideoQualitySheet = false
+                    showAudioEqSheet = true
+                },
+                audioEqEnabled = audioEnhanceConfig.enabled
+            )
+        }
+
+        if (showAudioEqSheet) {
+            AudioEnhanceSheet(
+                config = audioEnhanceConfig,
+                isHardwareAttached = audioHardwareAttached,
+                onConfigChange = { next ->
+                    audioEnhanceConfig = audioEnhancerEngine.apply(next)
+                    audioEnhanceStore.save(audioEnhanceConfig)
+                },
+                onDismiss = { showAudioEqSheet = false }
+            )
+        }
+
+        if (showProSheet) {
+            VibeVaultProSheet(
+                state = entitlementState,
+                onDismiss = { showProSheet = false },
+                onSelectQaOverride = { entitlementManager.setQaOverride(it) },
+                onClearQaOverride = { entitlementManager.clearQaOverride() }
             )
         }
 
@@ -909,4 +1052,23 @@ fun VibeVaultApp(container: AppContainer) {
             )
         }
     }
-}
+        // Personalized onboarding overlay: rendered over the root Box on first launch or replay.
+        if (showOnboarding) {
+            OnboardingOverlay(
+                manager = onboardingManager,
+                memoryStore = agentMemoryStore,
+                onFinished = { _, starterQuery ->
+                    showOnboarding = false
+                    refreshAgentMemory()
+                    val profile = onboardingManager.loadProfile()
+                    if (profile.isAdmiraEdition || profile.displayName.isNotBlank()) {
+                        entitlementManager.recognizeAccount(profile.displayName)
+                    }
+                    if (starterQuery.isNotBlank()) {
+                        searchState = searchState.copy(query = starterQuery)
+                        selectedTab = 1
+                    }
+                }
+            )
+        }
+    }

@@ -41,6 +41,9 @@ interface OfflineMediaEngine {
     fun setPlaybackSpeed(speed: Float)
     fun attachTextureView(textureView: TextureView?)
     fun release()
+
+    /** Audio session of the app-owned MediaPlayer (0 when none is loaded). Never the global mix. */
+    val audioSessionId: Int get() = 0
 }
 
 /**
@@ -66,6 +69,9 @@ class AndroidMediaPlayerEngine : OfflineMediaEngine {
 
     override val durationMs: Long
         get() = runCatching { if (prepared) (player?.duration?.toLong() ?: 0L) else 0L }.getOrDefault(0L)
+
+    override val audioSessionId: Int
+        get() = runCatching { if (prepared) (player?.audioSessionId ?: 0) else 0 }.getOrDefault(0)
 
     private val surfaceListener = object : TextureView.SurfaceTextureListener {
         override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
@@ -361,6 +367,14 @@ class OfflinePlayerBridge(
         stopProgressPolling()
         engine.release()
     }
+
+    /**
+     * Audio session id of the live offline MediaPlayer once prepared, else 0 (stopped, released,
+     * not yet prepared, or a YouTube track). Used to attach Audio Enhancement & EQ effects only to
+     * app-owned offline playback, never to the YouTube IFrame player or session 0.
+     */
+    val audioSessionId: Int
+        get() = if (isActive) engine.audioSessionId else 0
 
     private fun startProgressPolling() {
         if (progressJob?.isActive == true) return

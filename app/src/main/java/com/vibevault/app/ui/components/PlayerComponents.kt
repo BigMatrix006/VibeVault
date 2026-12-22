@@ -79,6 +79,9 @@ import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
+import com.vibevault.app.core.entitlement.PlayerDownloadAction
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
@@ -167,6 +170,8 @@ fun YouTubePlayerOverlay(
     onAddToPlaylist: (Track) -> Unit,
     onOpenSpeedAndSleepTimer: () -> Unit = {},
     onOpenVideoQuality: () -> Unit = {},
+    downloadAction: PlayerDownloadAction? = null,
+    onDownloadAction: (() -> Unit)? = null,
     landscapeRequestTick: Int = 0,
     modifier: Modifier = Modifier
 ) {
@@ -499,6 +504,8 @@ fun YouTubePlayerOverlay(
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onOpenVideoQuality()
                 },
+                downloadAction = downloadAction,
+                onDownloadAction = onDownloadAction,
                 landscapeFillAvailable = isLandscape && screenAspect > (VIDEO_ASPECT_16_9 + 0.01f),
                 landscapeFillScreen = landscapeFillScreen,
                 onToggleLandscapeFill = { landscapeFillScreen = !landscapeFillScreen }
@@ -1404,6 +1411,8 @@ private fun FullScreenVideoOverlay(
     onSaveToVault: () -> Unit,
     onOpenSpeedAndSleepTimer: () -> Unit = {},
     onOpenVideoQuality: () -> Unit = {},
+    downloadAction: PlayerDownloadAction? = null,
+    onDownloadAction: (() -> Unit)? = null,
     landscapeFillAvailable: Boolean = false,
     landscapeFillScreen: Boolean = true,
     onToggleLandscapeFill: () -> Unit = {}
@@ -1741,6 +1750,11 @@ private fun FullScreenVideoOverlay(
                     } else {
                         playbackState.positionMs
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                     Text(
                         text = formatDurationMs(displayedPos) + " / " + formatDurationMs(playbackState.durationMs),
                         style = MaterialTheme.typography.labelMedium,
@@ -1749,6 +1763,20 @@ private fun FullScreenVideoOverlay(
                         softWrap = false,
                         modifier = Modifier.padding(start = 4.dp)
                     )
+                    // Rare Materials Download / Offline icon button in the player video window: sits on the
+                    // otherwise empty right side of the time row, so the top bar and pill row never crowd on
+                    // 360dp portrait phones. Wired to EntitlementManager.playerDownloadAction.
+                    if (downloadAction != null && onDownloadAction != null) {
+                        PlayerDownloadIconButton(
+                            action = downloadAction,
+                            onClick = {
+                                bumpInteraction()
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onDownloadAction()
+                            }
+                        )
+                    }
+                    }
                     Slider(
                         value = sliderValue,
                         onValueChange = {
@@ -2067,4 +2095,49 @@ internal fun findYouTubeIFrameWebView(root: View): WebView? {
         }
     }
     return null
+}
+
+/**
+ * Compact Rare Materials Download / Offline icon button for the player video window:
+ * Black Onyx circle, Smoked Glass depth, Brushed Platinum hairline (Mother-of-Pearl inlay and
+ * DownloadDone glyph when the track is already saved in the Offline Library).
+ */
+@Composable
+private fun PlayerDownloadIconButton(
+    action: PlayerDownloadAction,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = CircleShape
+    val alreadyOffline = action == PlayerDownloadAction.ALREADY_OFFLINE
+    Surface(
+        onClick = onClick,
+        shape = shape,
+        color = VibeColors.OnyxDeep,
+        modifier = modifier
+            .size(34.dp)
+            .border(
+                width = 0.85.dp,
+                brush = if (alreadyOffline) VibeBrushes.motherOfPearlInlay(0.72f) else VibeBrushes.brushedPlatinumBorder(0.52f),
+                shape = shape
+            )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(VibeColors.SmokedGlass.copy(alpha = 0.62f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (alreadyOffline) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                contentDescription = when (action) {
+                    PlayerDownloadAction.ALREADY_OFFLINE -> "Saved offline"
+                    PlayerDownloadAction.OPEN_IN_YOUTUBE_PARTNER -> "Offline with YouTube Premium"
+                    PlayerDownloadAction.SHOW_UPGRADE -> "Offline downloads (VibeVault Pro)"
+                },
+                tint = if (alreadyOffline) VibeColors.EmeraldGlow else VibeColors.PearlWarm,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
 }
