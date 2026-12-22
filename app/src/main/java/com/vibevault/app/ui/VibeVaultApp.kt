@@ -39,8 +39,7 @@ import com.vibevault.app.feature.discovery.SmartMixGenerator
 import com.vibevault.app.feature.search.SearchCache
 import com.vibevault.app.feature.search.SearchRankingEngine
 import com.vibevault.app.ui.components.AddToPlaylistSheet
-import com.vibevault.app.ui.components.DspEqualizerSheet
-import com.vibevault.app.ui.components.DualEnginePlayerOverlay
+import com.vibevault.app.ui.components.YouTubePlayerOverlay
 import com.vibevault.app.ui.components.QueueBottomSheet
 import com.vibevault.app.ui.screens.HomeScreen
 import com.vibevault.app.ui.screens.LibraryScreen
@@ -56,7 +55,6 @@ fun VibeVaultApp(container: AppContainer) {
     val scope = rememberCoroutineScope()
     val playbackState by container.playbackController.playbackState.collectAsStateWithLifecycle()
     val queueState by container.playbackController.queueState.collectAsStateWithLifecycle()
-    val dspState by container.dspController.state.collectAsStateWithLifecycle()
 
     val likedTracks by container.repository.observeLikedTracks().collectAsStateWithLifecycle(initialValue = emptyList())
     val recentlyPlayed by container.repository.observeRecentlyPlayed(25).collectAsStateWithLifecycle(initialValue = emptyList())
@@ -67,7 +65,6 @@ fun VibeVaultApp(container: AppContainer) {
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var isPlayerExpanded by remember { mutableStateOf(false) }
-    var showDspSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var trackForPlaylist by remember { mutableStateOf<Track?>(null) }
     var selectedPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
@@ -75,42 +72,6 @@ fun VibeVaultApp(container: AppContainer) {
     val selectedPlaylistTracks by remember(selectedPlaylist?.id) {
         selectedPlaylist?.let { container.repository.observePlaylistTracks(it.id) } ?: flowOf(emptyList())
     }.collectAsStateWithLifecycle(initialValue = emptyList())
-
-    // Discovery state (Audius trending + SmartMixGenerator)
-    var trendingAudius by remember { mutableStateOf<List<Track>>(emptyList()) }
-    var isDiscoveryLoading by remember { mutableStateOf(true) }
-    var discoveryError by remember { mutableStateOf<String?>(null) }
-    var refreshTrigger by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(refreshTrigger) {
-        isDiscoveryLoading = true
-        discoveryError = null
-        val result = container.repository.getTrendingAudius(24)
-        result.onSuccess { list ->
-            trendingAudius = list
-        }.onFailure { err ->
-            discoveryError = err.message ?: "Network error"
-        }
-        isDiscoveryLoading = false
-    }
-
-    val discoveryState = remember(
-        likedTracks,
-        recentlyPlayed,
-        mostPlayed,
-        trendingAudius,
-        isDiscoveryLoading,
-        discoveryError
-    ) {
-        SmartMixGenerator.buildDiscoveryState(
-            likedTracks = likedTracks,
-            recentlyPlayed = recentlyPlayed,
-            mostPlayed = mostPlayed,
-            trendingAudius = trendingAudius,
-            isLoading = isDiscoveryLoading,
-            error = discoveryError
-        )
-    }
 
     // On-device YouTube Data API v3 key configuration (SharedPreferences "vibevault_prefs" / "youtube_api_key")
     val appContext = LocalContext.current
@@ -122,6 +83,48 @@ fun VibeVaultApp(container: AppContainer) {
     }
     var apiKeyVersion by remember { mutableIntStateOf(0) }
     val hasYouTubeApiKey = savedYouTubeKey.isNotBlank() || BuildConfig.YOUTUBE_API_KEY.isNotBlank()
+
+    // Discovery state (YouTube trending + SmartMixGenerator)
+    var trendingTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var isDiscoveryLoading by remember { mutableStateOf(false) }
+    var discoveryError by remember { mutableStateOf<String?>(null) }
+    var refreshTrigger by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(refreshTrigger, apiKeyVersion) {
+        if (!hasYouTubeApiKey) {
+            trendingTracks = emptyList()
+            discoveryError = null
+            isDiscoveryLoading = false
+            return@LaunchedEffect
+        }
+        isDiscoveryLoading = true
+        discoveryError = null
+        val result = container.repository.getTrendingMusic(24)
+        result.onSuccess { list ->
+            trendingTracks = list
+        }.onFailure { err ->
+            discoveryError = err.message ?: "Network error"
+        }
+        isDiscoveryLoading = false
+    }
+
+    val discoveryState = remember(
+        likedTracks,
+        recentlyPlayed,
+        mostPlayed,
+        trendingTracks,
+        isDiscoveryLoading,
+        discoveryError
+    ) {
+        SmartMixGenerator.buildDiscoveryState(
+            likedTracks = likedTracks,
+            recentlyPlayed = recentlyPlayed,
+            mostPlayed = mostPlayed,
+            trendingMusic = trendingTracks,
+            isLoading = isDiscoveryLoading,
+            error = discoveryError
+        )
+    }
 
     // Unified Search state with Kalista's SearchCache + SearchRankingEngine
     val searchCache = remember { SearchCache() }
@@ -141,16 +144,13 @@ fun VibeVaultApp(container: AppContainer) {
         }
         searchState = searchState.copy(isLoading = true, error = null)
         delay(350L)
-        val searchResult = runCatching { container.repository.searchOnline(q, filter) }
+        val searchResult = container.repository.searchOnline(q, filter)
         val raw = searchResult.getOrNull().orEmpty()
         val errorMsg = searchResult.exceptionOrNull()?.message
-        val yt = raw.filter { it.source == TrackSource.YOUTUBE }
-        val audius = raw.filter { it.source == TrackSource.AUDIUS }
         val ranked = SearchRankingEngine.rankAndFilter(
             query = q,
             filter = filter,
-            youtubeResults = yt,
-            audiusResults = audius,
+            youtubeResults = raw,
             savedTracks = likedTracks
         )
         if (errorMsg == null) {
@@ -162,7 +162,7 @@ fun VibeVaultApp(container: AppContainer) {
         val suggestions = SearchRankingEngine.buildSuggestions(
             query = q,
             recentQueries = recentQueries,
-            catalogTracks = likedTracks + trendingAudius + ranked
+            catalogTracks = likedTracks + trendingTracks + ranked
         )
         searchState = searchState.copy(
             results = ranked,
@@ -174,11 +174,7 @@ fun VibeVaultApp(container: AppContainer) {
 
     // Dynamic album-art color extraction for Now Playing & Mini-Player
     val currentTrack = playbackState.currentTrack
-    val fallbackAccent = if (currentTrack?.source == TrackSource.YOUTUBE) {
-        VibeColors.YouTubeCrimson
-    } else {
-        VibeColors.Emerald
-    }
+    val fallbackAccent = VibeColors.YouTubeCrimson
     val dynamicColor by rememberDynamicTrackColor(
         artworkUrl = currentTrack?.artworkUrl,
         fallback = fallbackAccent
@@ -186,7 +182,7 @@ fun VibeVaultApp(container: AppContainer) {
 
     val isCurrentLiked = currentTrack != null && (currentTrack.id in likedIds || currentTrack.isLiked)
 
-    // Reserve enough bottom scroll clearance for either the slim Audius bar or >=200dp YouTube dock
+    // Reserve bottom scroll clearance for the >=200dp compliant YouTube PiP dock
     val bottomPlayerSpacer = when {
         currentTrack == null -> 16.dp
         currentTrack.source == TrackSource.YOUTUBE -> 228.dp
@@ -260,6 +256,8 @@ fun VibeVaultApp(container: AppContainer) {
                 when (selectedTab) {
                     0 -> HomeScreen(
                         discoveryState = discoveryState,
+                        trendingTracks = trendingTracks,
+                        hasYouTubeApiKey = hasYouTubeApiKey,
                         mostPlayed = mostPlayed,
                         likedIds = likedIds,
                         currentTrackId = currentTrack?.id,
@@ -272,6 +270,7 @@ fun VibeVaultApp(container: AppContainer) {
                             scope.launch { container.repository.toggleLike(track) }
                         },
                         onAddToPlaylist = { track -> trackForPlaylist = track },
+                        onOpenSearch = { selectedTab = 1 },
                         onRefresh = { refreshTrigger++ }
                     )
 
@@ -344,7 +343,7 @@ fun VibeVaultApp(container: AppContainer) {
 
         // Single Persistent Dual-Engine Player Host (never unmounts YouTubePlayerView on expand/collapse)
         if (currentTrack != null) {
-            DualEnginePlayerOverlay(
+            YouTubePlayerOverlay(
                 playbackState = playbackState,
                 isExpanded = isPlayerExpanded,
                 dynamicColor = dynamicColor,
@@ -362,18 +361,11 @@ fun VibeVaultApp(container: AppContainer) {
                     scope.launch { container.repository.toggleLike(currentTrack) }
                 },
                 onOpenQueue = { showQueueSheet = true },
-                onOpenDsp = { showDspSheet = true },
                 onAddToPlaylist = { trackForPlaylist = it }
             )
         }
 
-        if (showDspSheet) {
-            DspEqualizerSheet(
-                dspState = dspState,
-                dspController = container.dspController,
-                onDismiss = { showDspSheet = false }
-            )
-        }
+
 
         if (showQueueSheet) {
             QueueBottomSheet(

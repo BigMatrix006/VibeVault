@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.OpenInFull
@@ -86,11 +85,9 @@ import com.vibevault.app.ui.theme.VibeColors
  * - For TrackSource.YOUTUBE: mounts ONE persistent YouTubePlayerView via movableContentOf so
  *   expanding/collapsing between the compliant >=200x200dp docked PiP Mini-Player and Full-Screen
  *   Now Playing never reloads or interrupts video playback.
- * - For TrackSource.AUDIUS: renders the classic Spotify-style slim persistent Mini-Player and
- *   full-screen dynamic Palette Now Playing with live equalizer visualizer & DSP controls.
  */
 @Composable
-fun DualEnginePlayerOverlay(
+fun YouTubePlayerOverlay(
     playbackState: PlaybackState,
     isExpanded: Boolean,
     dynamicColor: Color,
@@ -106,48 +103,36 @@ fun DualEnginePlayerOverlay(
     onCycleRepeat: () -> Unit,
     onToggleLike: () -> Unit,
     onOpenQueue: () -> Unit,
-    onOpenDsp: () -> Unit,
     onAddToPlaylist: (Track) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val track = playbackState.currentTrack ?: return
-    val isYouTube = track.source == TrackSource.YOUTUBE
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    // Single persistent YouTubePlayerView instance while a YouTube track is active
-    val ytPlayerView = remember(isYouTube) {
-        if (isYouTube) {
-            YouTubePlayerView(context).apply {
-                enableAutomaticInitialization = true
-                addYouTubePlayerListener(youtubeBridge.listener)
-            }
-        } else {
-            null
+    // Single persistent YouTubePlayerView instance across PiP Mini-Player and Full-Screen Now Playing
+    val ytPlayerView = remember {
+        YouTubePlayerView(context).apply {
+            enableAutomaticInitialization = true
+            addYouTubePlayerListener(youtubeBridge.listener)
         }
     }
 
     DisposableEffect(ytPlayerView, lifecycleOwner) {
-        if (ytPlayerView != null) {
-            lifecycleOwner.lifecycle.addObserver(ytPlayerView)
-        }
+        lifecycleOwner.lifecycle.addObserver(ytPlayerView)
         onDispose {
-            if (ytPlayerView != null) {
-                lifecycleOwner.lifecycle.removeObserver(ytPlayerView)
-                youtubeBridge.detach()
-                ytPlayerView.release()
-            }
+            lifecycleOwner.lifecycle.removeObserver(ytPlayerView)
+            youtubeBridge.detach()
+            ytPlayerView.release()
         }
     }
 
     val persistentYouTubeSlot = remember(ytPlayerView) {
         movableContentOf { slotModifier: Modifier ->
-            if (ytPlayerView != null) {
-                AndroidView(
-                    factory = { ytPlayerView },
-                    modifier = slotModifier
-                )
-            }
+            AndroidView(
+                factory = { ytPlayerView },
+                modifier = slotModifier
+            )
         }
     }
 
@@ -160,28 +145,15 @@ fun DualEnginePlayerOverlay(
                     .navigationBarsPadding()
                     .padding(start = 10.dp, end = 10.dp, bottom = 86.dp)
             ) {
-                if (isYouTube) {
-                    CompliantYouTubeMiniPlayer(
-                        track = track,
-                        playbackState = playbackState,
-                        dynamicColor = dynamicColor,
-                        onExpand = onExpand,
-                        onTogglePlayPause = onTogglePlayPause,
-                        onSkipNext = onSkipNext,
-                        youtubeSlot = { persistentYouTubeSlot(it) }
-                    )
-                } else {
-                    SpotifyAudiusMiniPlayer(
-                        track = track,
-                        playbackState = playbackState,
-                        dynamicColor = dynamicColor,
-                        isLiked = isLiked,
-                        onExpand = onExpand,
-                        onTogglePlayPause = onTogglePlayPause,
-                        onSkipNext = onSkipNext,
-                        onToggleLike = onToggleLike
-                    )
-                }
+                CompliantYouTubeMiniPlayer(
+                    track = track,
+                    playbackState = playbackState,
+                    dynamicColor = dynamicColor,
+                    onExpand = onExpand,
+                    onTogglePlayPause = onTogglePlayPause,
+                    onSkipNext = onSkipNext,
+                    youtubeSlot = { persistentYouTubeSlot(it) }
+                )
             }
         }
 
@@ -206,11 +178,8 @@ fun DualEnginePlayerOverlay(
                 onCycleRepeat = onCycleRepeat,
                 onToggleLike = onToggleLike,
                 onOpenQueue = onOpenQueue,
-                onOpenDsp = onOpenDsp,
                 onAddToPlaylist = { onAddToPlaylist(track) },
-                youtubeSlot = if (isYouTube) {
-                    { persistentYouTubeSlot(it) }
-                } else null
+                youtubeSlot = { persistentYouTubeSlot(it) }
             )
         }
     }
@@ -345,124 +314,6 @@ private fun CompliantYouTubeMiniPlayer(
 }
 
 @Composable
-private fun SpotifyAudiusMiniPlayer(
-    track: Track,
-    playbackState: PlaybackState,
-    dynamicColor: Color,
-    isLiked: Boolean,
-    onExpand: () -> Unit,
-    onTogglePlayPause: () -> Unit,
-    onSkipNext: () -> Unit,
-    onToggleLike: () -> Unit
-) {
-    val progress = if (playbackState.durationMs > 0L) {
-        (playbackState.positionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else 0f
-
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(14.dp, RoundedCornerShape(14.dp))
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onExpand),
-        shape = RoundedCornerShape(14.dp),
-        color = VibeColors.SurfaceElevated
-    ) {
-        Column(
-            modifier = Modifier.background(
-                Brush.horizontalGradient(
-                    listOf(
-                        dynamicColor.copy(alpha = 0.30f),
-                        VibeColors.SurfaceElevated
-                    )
-                )
-            )
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TrackArtwork(
-                    url = track.artworkUrl,
-                    source = track.source,
-                    size = 46.dp,
-                    cornerRadius = 8.dp
-                )
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = track.title,
-                        color = VibeColors.TextPrimary,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        SourceBadge(source = TrackSource.AUDIUS)
-                        Text(
-                            text = track.artist,
-                            color = VibeColors.TextSecondary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                IconButton(onClick = onToggleLike, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        imageVector = if (isLiked) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = "Like",
-                        tint = if (isLiked) VibeColors.Emerald else VibeColors.TextSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(40.dp)) {
-                    if (playbackState.isBuffering) {
-                        CircularProgressIndicator(
-                            color = VibeColors.Emerald,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    } else {
-                        Icon(
-                            imageVector = if (playbackState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = "Play/Pause",
-                            tint = VibeColors.TextPrimary,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                }
-                IconButton(onClick = onSkipNext, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        imageVector = Icons.Default.SkipNext,
-                        contentDescription = "Next",
-                        tint = VibeColors.TextPrimary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.5.dp),
-                color = VibeColors.EmeraldGlow,
-                trackColor = Color.White.copy(alpha = 0.12f)
-            )
-        }
-    }
-}
-
-@Composable
 private fun FullScreenNowPlaying(
     track: Track,
     playbackState: PlaybackState,
@@ -477,7 +328,6 @@ private fun FullScreenNowPlaying(
     onCycleRepeat: () -> Unit,
     onToggleLike: () -> Unit,
     onOpenQueue: () -> Unit,
-    onOpenDsp: () -> Unit,
     onAddToPlaylist: () -> Unit,
     youtubeSlot: (@Composable (Modifier) -> Unit)?
 ) {
@@ -603,7 +453,7 @@ private fun FullScreenNowPlaying(
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (track.source == TrackSource.AUDIUS) {
+                    if (playbackState.isPlaying) {
                         AnimatedEqualizerBars(
                             isPlaying = playbackState.isPlaying,
                             color = VibeColors.EmeraldGlow,
@@ -749,7 +599,7 @@ private fun FullScreenNowPlaying(
                 }
             }
 
-            // Bottom Action Bar (EQ/DSP + Queue)
+            // Bottom Action Bar (Save to Mood Vault + Queue)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -758,7 +608,7 @@ private fun FullScreenNowPlaying(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    onClick = onOpenDsp,
+                    onClick = onAddToPlaylist,
                     shape = RoundedCornerShape(20.dp),
                     color = VibeColors.SurfaceElevated.copy(alpha = 0.85f)
                 ) {
@@ -768,13 +618,13 @@ private fun FullScreenNowPlaying(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Equalizer,
-                            contentDescription = "Audio DSP",
+                            imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                            contentDescription = "Save to Mood Vault",
                             tint = VibeColors.EmeraldGlow,
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = if (track.source == TrackSource.AUDIUS) "5-Band EQ & DSP" else "Audio EQ",
+                            text = "Save to Vault",
                             style = MaterialTheme.typography.labelLarge,
                             color = VibeColors.TextPrimary
                         )

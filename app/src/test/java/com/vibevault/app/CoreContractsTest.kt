@@ -12,9 +12,9 @@ import org.junit.Test
 class CoreContractsTest {
 
     @Test
-    fun canonicalTrackIds_arePrefixedBySource() {
+    fun canonicalTrackIds_useYouTubePrefix() {
+        assertEquals("yt:abc123", Track.canonicalId("abc123"))
         assertEquals("yt:abc123", Track.canonicalId(TrackSource.YOUTUBE, "abc123"))
-        assertEquals("audius:999", Track.canonicalId(TrackSource.AUDIUS, "999"))
     }
 
     @Test
@@ -28,7 +28,7 @@ class CoreContractsTest {
     @Test
     fun queueState_navigationFlags() {
         val t1 = Track("yt:1", TrackSource.YOUTUBE, "1", "Song 1", "Artist")
-        val t2 = Track("audius:2", TrackSource.AUDIUS, "2", "Song 2", "Artist")
+        val t2 = Track("yt:2", TrackSource.YOUTUBE, "2", "Song 2", "Artist")
         val q = QueueState(items = listOf(t1, t2), currentIndex = 0)
         assertTrue(q.hasNext)
         assertFalse(q.hasPrevious)

@@ -24,8 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.SmartDisplay
@@ -57,10 +55,9 @@ fun SourceBadge(
     source: TrackSource,
     modifier: Modifier = Modifier
 ) {
-    val isYt = source == TrackSource.YOUTUBE
-    val tint = if (isYt) VibeColors.YouTubeCrimson else VibeColors.AudiusViolet
-    val label = if (isYt) "YouTube" else "Audius"
-    val icon = if (isYt) Icons.Default.SmartDisplay else Icons.Default.GraphicEq
+    val tint = VibeColors.YouTubeCrimson
+    val label = "YouTube"
+    val icon = Icons.Default.SmartDisplay
 
     Row(
         modifier = modifier
@@ -93,11 +90,7 @@ fun TrackArtwork(
     cornerRadius: Dp = 10.dp,
     modifier: Modifier = Modifier
 ) {
-    val fallbackBrush = if (source == TrackSource.YOUTUBE) {
-        Brush.linearGradient(listOf(Color(0xFF3A1320), Color(0xFF191924)))
-    } else {
-        Brush.linearGradient(listOf(Color(0xFF2B1845), Color(0xFF141824)))
-    }
+    val fallbackBrush = Brush.linearGradient(listOf(Color(0xFF3A1320), Color(0xFF191924)))
 
     Box(
         modifier = modifier
@@ -107,7 +100,7 @@ fun TrackArtwork(
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            imageVector = if (source == TrackSource.YOUTUBE) Icons.Default.SmartDisplay else Icons.Default.MusicNote,
+            imageVector = Icons.Default.SmartDisplay,
             contentDescription = null,
             tint = VibeColors.TextMuted.copy(alpha = 0.7f),
             modifier = Modifier.size((size.value * 0.42f).dp)

@@ -10,18 +10,16 @@ import com.vibevault.app.core.data.local.toEntity
 import com.vibevault.app.core.model.PlaylistSummary
 import com.vibevault.app.core.model.SearchFilter
 import com.vibevault.app.core.model.Track
-import com.vibevault.app.core.network.AudiusApiClient
 import com.vibevault.app.core.network.YouTubeDataApiClient
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 class OnlineMusicRepository(
     private val dao: VibeVaultDao,
-    private val youtubeClient: YouTubeDataApiClient,
-    private val audiusClient: AudiusApiClient
+    private val youtubeClient: YouTubeDataApiClient
 ) {
+    fun hasYouTubeApiKey(): Boolean = youtubeClient.hasConfiguredApiKey()
+
     fun observeLikedTracks(): Flow<List<Track>> =
         dao.observeLikedTracks().map { list -> list.map { it.toDomain() } }
 
@@ -75,42 +73,28 @@ class OnlineMusicRepository(
         runCatching { dao.searchSavedTracksFts(ftsQuery, limit).map { it.toDomain() } }
             .getOrDefault(emptyList())
 
-    suspend fun getTrendingAudius(limit: Int = 20): Result<List<Track>> =
-        audiusClient.getTrendingTracks(limit)
+    suspend fun getTrendingMusic(limit: Int = 20): Result<List<Track>> =
+        youtubeClient.getTrendingMusicVideos(limit)
 
     suspend fun searchOnline(
         query: String,
         filter: SearchFilter = SearchFilter.ALL
-    ): List<Track> = coroutineScope {
+    ): Result<List<Track>> {
         val trimmed = query.trim()
-        if (trimmed.isEmpty()) return@coroutineScope emptyList()
+        if (trimmed.isEmpty()) return Result.success(emptyList())
 
         // Allow pasting any YouTube URL directly to play immediately via official IFrame Player
         YouTubeDataApiClient.directTrackFromUrl(trimmed)?.let { directTrack ->
-            return@coroutineScope listOf(directTrack)
+            return Result.success(listOf(directTrack))
         }
 
-        val includeYoutube = filter in setOf(SearchFilter.ALL, SearchFilter.YOUTUBE, SearchFilter.VIDEOS)
-        val includeAudius = filter in setOf(SearchFilter.ALL, SearchFilter.AUDIUS, SearchFilter.ARTISTS)
-
-        val ytDeferred = if (includeYoutube) {
-            async<List<Track>> { youtubeClient.searchMusicVideos(trimmed).getOrDefault(emptyList()) }
-        } else null
-
-        val audiusDeferred = if (includeAudius) {
-            async<List<Track>> { audiusClient.searchTracks(trimmed).getOrDefault(emptyList()) }
-        } else null
-
-        val ytResults = ytDeferred?.await().orEmpty()
-        val audiusResults = audiusDeferred?.await().orEmpty()
-
-        val merged = mutableListOf<Track>()
-        val maxSize = maxOf(ytResults.size, audiusResults.size)
-        for (i in 0 until maxSize) {
-            ytResults.getOrNull(i)?.let(merged::add)
-            audiusResults.getOrNull(i)?.let(merged::add)
+        val shapedQuery = when (filter) {
+            SearchFilter.ALL -> trimmed
+            SearchFilter.SONGS -> "$trimmed official audio"
+            SearchFilter.VIDEOS -> "$trimmed official music video"
+            SearchFilter.ARTISTS -> "$trimmed topic"
         }
-        merged
+        return youtubeClient.searchMusicVideos(shapedQuery)
     }
 
     suspend fun recordPlay(track: Track) {

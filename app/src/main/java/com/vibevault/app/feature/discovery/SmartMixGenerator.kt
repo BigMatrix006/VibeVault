@@ -3,11 +3,10 @@ package com.vibevault.app.feature.discovery
 import com.vibevault.app.core.model.DiscoveryUiState
 import com.vibevault.app.core.model.SmartMix
 import com.vibevault.app.core.model.Track
-import com.vibevault.app.core.model.TrackSource
 
 /**
- * Generates dynamic, Spotify-grade smart mixes and discovery shelves
- * strictly from online YouTube + Audius tracks and Room listening history.
+ * Generates dynamic, Spotify-grade Mood & Vibe Vault mixes strictly from
+ * official YouTube music/video tracks and Room listening history.
  */
 object SmartMixGenerator {
 
@@ -15,23 +14,23 @@ object SmartMixGenerator {
         likedTracks: List<Track>,
         recentlyPlayed: List<Track>,
         mostPlayed: List<Track>,
-        trendingAudius: List<Track>,
+        trendingMusic: List<Track>,
         youtubeVideoPicks: List<Track> = emptyList(),
         isLoading: Boolean = false,
         error: String? = null
     ): DiscoveryUiState {
-        val quickPicks = buildQuickPicks(likedTracks, recentlyPlayed, trendingAudius, youtubeVideoPicks)
-        val videoPicks = buildVideoPicks(youtubeVideoPicks, likedTracks, recentlyPlayed)
+        val quickPicks = buildQuickPicks(likedTracks, recentlyPlayed, trendingMusic, youtubeVideoPicks)
+        val videoPicks = buildVideoPicks(youtubeVideoPicks, trendingMusic, likedTracks, recentlyPlayed)
         val smartMixes = generateSmartMixes(
             likedTracks = likedTracks,
             recentlyPlayed = recentlyPlayed,
             mostPlayed = mostPlayed,
-            trendingAudius = trendingAudius,
+            trendingMusic = trendingMusic,
             youtubeVideoPicks = videoPicks
         )
         return DiscoveryUiState(
             quickPicks = quickPicks,
-            trendingAudius = trendingAudius,
+            trendingMusic = trendingMusic,
             videoPicks = videoPicks,
             recentlyPlayed = recentlyPlayed.take(20),
             smartMixes = smartMixes,
@@ -44,25 +43,30 @@ object SmartMixGenerator {
         likedTracks: List<Track>,
         recentlyPlayed: List<Track>,
         mostPlayed: List<Track>,
-        trendingAudius: List<Track>,
+        trendingMusic: List<Track>,
         youtubeVideoPicks: List<Track> = emptyList()
     ): List<SmartMix> {
         val mixes = mutableListOf<SmartMix>()
 
-        // 1. Daily Vibe Mix: balanced blend of likes, recents, and trending with artist diversity
+        // 1. Your Vault Mix: personalized blend of Vaulted Vibes, recents, and trending YouTube picks
         val dailyPool = diversifyArtists(
-            deduplicateById(likedTracks.take(8) + recentlyPlayed.take(8) + trendingAudius.take(12) + youtubeVideoPicks.take(8))
+            deduplicateById(
+                likedTracks.take(8) +
+                    recentlyPlayed.take(8) +
+                    trendingMusic.take(12) +
+                    youtubeVideoPicks.take(8)
+            )
         ).take(20)
         if (dailyPool.isNotEmpty()) {
             mixes += SmartMix(
-                id = "mix:daily_vibe",
+                id = "mix:your_vault",
                 title = "Your Vault Mix",
-                subtitle = "Your Vaulted Vibes blended with fresh discoveries",
+                subtitle = "Your Vaulted Vibes blended with fresh YouTube picks",
                 tracks = dailyPool
             )
         }
 
-        // 2. Heavy Rotation: top played tracks sorted by playCount then recency
+        // 2. Vaulted Heavy Rotation: top replayed tracks sorted by playCount then recency
         val heavyRotation = mostPlayed
             .filter { it.playCount > 0 }
             .sortedWith(compareByDescending<Track> { it.playCount }.thenByDescending { it.lastPlayedAt ?: 0L })
@@ -76,27 +80,10 @@ object SmartMixGenerator {
             )
         }
 
-        // 3. Audius Background Mix: 100% Audius tracks for uninterrupted background + EQ listening
-        val audiusPool = diversifyArtists(
-            deduplicateById(
-                (likedTracks + recentlyPlayed + trendingAudius).filter { it.source == TrackSource.AUDIUS }
-            )
-        ).take(25)
-        if (audiusPool.isNotEmpty()) {
-            mixes += SmartMix(
-                id = "mix:audius_background",
-                title = "Endless Audio Vault",
-                subtitle = "Background-ready Audius vibes with live EQ",
-                tracks = audiusPool
-            )
-        }
-
-        // 4. Music Video Spotlight: YouTube visual picks
+        // 3. Video Vault Spotlight: curated music videos to watch right inside your Vault
         val videoPool = diversifyArtists(
             deduplicateById(
-                (youtubeVideoPicks + likedTracks + recentlyPlayed).filter {
-                    it.source == TrackSource.YOUTUBE && it.hasVideo
-                }
+                (youtubeVideoPicks + trendingMusic + likedTracks + recentlyPlayed).filter { it.hasVideo }
             )
         ).take(20)
         if (videoPool.isNotEmpty()) {
@@ -108,8 +95,22 @@ object SmartMixGenerator {
             )
         }
 
-        // 5. Top Genre Radio: auto-built from most frequent genre across catalog
-        val catalog = deduplicateById(likedTracks + recentlyPlayed + mostPlayed + trendingAudius + youtubeVideoPicks)
+        // 4. Fresh Vault Discovery: trending tracks the user hasn't played yet
+        val playedIds = (likedTracks + recentlyPlayed + mostPlayed).mapTo(HashSet()) { it.id }
+        val freshDiscoveries = diversifyArtists(
+            deduplicateById(trendingMusic.filter { it.id !in playedIds })
+        ).take(20)
+        if (freshDiscoveries.isNotEmpty()) {
+            mixes += SmartMix(
+                id = "mix:fresh_discoveries",
+                title = "Fresh YouTube Discoveries",
+                subtitle = "New music videos you haven't vaulted yet",
+                tracks = freshDiscoveries
+            )
+        }
+
+        // 5. Top Genre Mood Vault: auto-built from most frequent genre across catalog
+        val catalog = deduplicateById(likedTracks + recentlyPlayed + mostPlayed + trendingMusic + youtubeVideoPicks)
         val topGenreEntry = catalog
             .mapNotNull { track -> track.genre?.trim()?.takeIf { it.isNotEmpty() }?.let { it to track } }
             .groupBy({ it.first.lowercase() }, { it.second })
@@ -147,28 +148,27 @@ object SmartMixGenerator {
     private fun buildQuickPicks(
         likedTracks: List<Track>,
         recentlyPlayed: List<Track>,
-        trendingAudius: List<Track>,
+        trendingMusic: List<Track>,
         youtubeVideoPicks: List<Track>
     ): List<Track> {
         val merged = deduplicateById(
             likedTracks.take(4) +
                 recentlyPlayed.take(4) +
                 youtubeVideoPicks.take(4) +
-                trendingAudius.take(8)
+                trendingMusic.take(8)
         )
         return diversifyArtists(merged).take(12)
     }
 
     private fun buildVideoPicks(
         youtubeVideoPicks: List<Track>,
+        trendingMusic: List<Track>,
         likedTracks: List<Track>,
         recentlyPlayed: List<Track>
     ): List<Track> {
         val videos = deduplicateById(
-            youtubeVideoPicks +
-                likedTracks.filter { it.source == TrackSource.YOUTUBE } +
-                recentlyPlayed.filter { it.source == TrackSource.YOUTUBE }
-        ).filter { it.source == TrackSource.YOUTUBE && it.hasVideo }
+            youtubeVideoPicks + trendingMusic + likedTracks + recentlyPlayed
+        ).filter { it.hasVideo }
         return diversifyArtists(videos).take(15)
     }
 

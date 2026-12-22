@@ -12,7 +12,7 @@ import org.junit.Test
 
 class SearchRankingAndCacheTest {
 
-    private val ytExact = Track(
+    private val exactSong = Track(
         id = "yt:v1",
         source = TrackSource.YOUTUBE,
         externalId = "v1",
@@ -20,60 +20,46 @@ class SearchRankingAndCacheTest {
         artist = "M83",
         hasVideo = true
     )
-    private val audiusMatch = Track(
-        id = "audius:a1",
-        source = TrackSource.AUDIUS,
-        externalId = "a1",
-        title = "Midnight City (Synth Remix)",
-        artist = "Neon Pulse",
-        hasVideo = false
+    private val officialVideo = Track(
+        id = "yt:v2",
+        source = TrackSource.YOUTUBE,
+        externalId = "v2",
+        title = "Midnight City (Official Music Video)",
+        artist = "M83",
+        hasVideo = true
     )
-    private val audiusArtist = Track(
-        id = "audius:a2",
-        source = TrackSource.AUDIUS,
-        externalId = "a2",
+    private val artistTrack = Track(
+        id = "yt:v3",
+        source = TrackSource.YOUTUBE,
+        externalId = "v3",
         title = "Wait",
         artist = "M83",
-        hasVideo = false
+        hasVideo = true
     )
 
     @Test
-    fun rankAndFilter_respectsStrictSourceFilters() {
-        val ytOnly = SearchRankingEngine.rankAndFilter(
-            query = "Midnight",
-            filter = SearchFilter.YOUTUBE,
-            youtubeResults = listOf(ytExact),
-            audiusResults = listOf(audiusMatch)
-        )
-        assertEquals(listOf("yt:v1"), ytOnly.map { it.id })
-
-        val audiusOnly = SearchRankingEngine.rankAndFilter(
-            query = "Midnight",
-            filter = SearchFilter.AUDIUS,
-            youtubeResults = listOf(ytExact),
-            audiusResults = listOf(audiusMatch)
-        )
-        assertEquals(listOf("audius:a1"), audiusOnly.map { it.id })
-
-        val videosOnly = SearchRankingEngine.rankAndFilter(
-            query = "Midnight",
-            filter = SearchFilter.VIDEOS,
-            youtubeResults = listOf(ytExact),
-            audiusResults = listOf(audiusMatch)
-        )
-        assertTrue(videosOnly.all { it.source == TrackSource.YOUTUBE && it.hasVideo })
-    }
-
-    @Test
-    fun rankAndFilter_mergesAndBalancesAllFilterWithExactMatchFirst() {
-        val merged = SearchRankingEngine.rankAndFilter(
+    fun rankAndFilter_ranksExactMatchFirstAndSupportsAllYouTubeFilters() {
+        val all = SearchRankingEngine.rankAndFilter(
             query = "Midnight City",
             filter = SearchFilter.ALL,
-            youtubeResults = listOf(ytExact),
-            audiusResults = listOf(audiusMatch, audiusArtist)
+            youtubeResults = listOf(officialVideo, exactSong, artistTrack)
         )
-        assertEquals("yt:v1", merged.first().id)
-        assertEquals(3, merged.size)
+        assertEquals("yt:v1", all.first().id)
+
+        val videos = SearchRankingEngine.rankAndFilter(
+            query = "Midnight",
+            filter = SearchFilter.VIDEOS,
+            youtubeResults = listOf(exactSong, officialVideo)
+        )
+        assertTrue(videos.all { it.hasVideo })
+        assertEquals("yt:v2", videos.first().id)
+
+        val artists = SearchRankingEngine.rankAndFilter(
+            query = "M83",
+            filter = SearchFilter.ARTISTS,
+            youtubeResults = listOf(artistTrack, exactSong)
+        )
+        assertEquals(2, artists.size)
     }
 
     @Test
@@ -87,7 +73,7 @@ class SearchRankingAndCacheTest {
         val suggestions = SearchRankingEngine.buildSuggestions(
             query = "mid",
             recentQueries = listOf("midnight drive", "jazz"),
-            catalogTracks = listOf(ytExact, audiusMatch),
+            catalogTracks = listOf(exactSong, officialVideo),
             limit = 5
         )
         assertEquals("midnight drive", suggestions.first())
@@ -99,7 +85,7 @@ class SearchRankingAndCacheTest {
         var now = 1_000L
         val cache = SearchCache(maxEntries = 2, ttlMs = 5_000L, clock = { now })
 
-        cache.put("  Midnight  ", SearchFilter.ALL, listOf(ytExact))
+        cache.put("  Midnight  ", SearchFilter.ALL, listOf(exactSong))
         assertEquals(1, cache.get("midnight", SearchFilter.ALL)?.size)
 
         now += 6_000L

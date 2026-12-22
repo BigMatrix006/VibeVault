@@ -2,8 +2,7 @@ package com.vibevault.app.core.model
 
 enum class SearchFilter {
     ALL,
-    YOUTUBE,
-    AUDIUS,
+    SONGS,
     VIDEOS,
     ARTISTS
 }
@@ -26,7 +25,7 @@ data class SmartMix(
 
 data class DiscoveryUiState(
     val quickPicks: List<Track> = emptyList(),
-    val trendingAudius: List<Track> = emptyList(),
+    val trendingMusic: List<Track> = emptyList(),
     val videoPicks: List<Track> = emptyList(),
     val recentlyPlayed: List<Track> = emptyList(),
     val smartMixes: List<SmartMix> = emptyList(),

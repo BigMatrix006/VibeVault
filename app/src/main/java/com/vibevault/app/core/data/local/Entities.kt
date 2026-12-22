@@ -11,15 +11,14 @@ import com.vibevault.app.core.model.TrackSource
 @Entity(tableName = "tracks")
 data class TrackEntity(
     @PrimaryKey val id: String,
-    val source: String,
+    val source: String = TrackSource.YOUTUBE.name,
     val externalId: String,
     val title: String,
     val artist: String,
     val album: String? = null,
     val durationMs: Long = 0L,
     val artworkUrl: String? = null,
-    val streamUrl: String? = null,
-    val hasVideo: Boolean = false,
+    val hasVideo: Boolean = true,
     val dominantColorArgb: Int? = null,
     val isLiked: Boolean = false,
     val playCount: Int = 0,
@@ -83,15 +82,6 @@ data class PlaybackHistoryEntity(
     val listenedMs: Long = 0L
 )
 
-@Entity(tableName = "dsp_presets")
-data class DspPresetEntity(
-    @PrimaryKey val name: String,
-    val bandLevelsCsv: String,
-    val bassBoostStrength: Int = 0,
-    val loudnessGainMb: Int = 0
-)
-
-
 @Entity(
     tableName = "queue_items",
     indices = [Index("position")]
@@ -104,14 +94,13 @@ data class QueueItemEntity(
 
 fun TrackEntity.toDomain(): Track = Track(
     id = id,
-    source = runCatching { TrackSource.valueOf(source) }.getOrDefault(TrackSource.AUDIUS),
+    source = TrackSource.YOUTUBE,
     externalId = externalId,
     title = title,
     artist = artist,
     album = album,
     durationMs = durationMs,
     artworkUrl = artworkUrl,
-    streamUrl = streamUrl,
     hasVideo = hasVideo,
     dominantColorArgb = dominantColorArgb,
     isLiked = isLiked,
@@ -122,14 +111,13 @@ fun TrackEntity.toDomain(): Track = Track(
 
 fun Track.toEntity(): TrackEntity = TrackEntity(
     id = id,
-    source = source.name,
+    source = TrackSource.YOUTUBE.name,
     externalId = externalId,
     title = title,
     artist = artist,
     album = album,
     durationMs = durationMs,
     artworkUrl = artworkUrl,
-    streamUrl = streamUrl,
     hasVideo = hasVideo,
     dominantColorArgb = dominantColorArgb,
     isLiked = isLiked,

@@ -186,9 +186,8 @@ fun SearchScreen(
             items(SearchFilter.entries) { filter ->
                 val label = when (filter) {
                     SearchFilter.ALL -> "All"
-                    SearchFilter.YOUTUBE -> "YouTube"
-                    SearchFilter.AUDIUS -> "Audius"
-                    SearchFilter.VIDEOS -> "Videos"
+                    SearchFilter.SONGS -> "Songs"
+                    SearchFilter.VIDEOS -> "Music Videos"
                     SearchFilter.ARTISTS -> "Artists"
                 }
                 FilterChip(
@@ -255,7 +254,7 @@ fun SearchScreen(
                     text = if (hasYouTubeApiKey) {
                         "YouTube Data API v3 connected • Tap to update key"
                     } else {
-                        "Audius live now • Tap here to enter YouTube API Key or paste a YouTube link"
+                        "Tap to enter YouTube API Key for live search, or paste any YouTube link"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = VibeColors.TextSecondary

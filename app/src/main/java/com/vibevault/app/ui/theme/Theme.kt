@@ -19,7 +19,7 @@ object VibeColors {
     val Emerald = Color(0xFF1DB954)
     val EmeraldGlow = Color(0xFF34E072)
     val YouTubeCrimson = Color(0xFFFF3B5C)
-    val AudiusViolet = Color(0xFFA855F7)
+    val VaultViolet = Color(0xFFA855F7)
 
     val TextPrimary = Color(0xFFF6F6FA)
     val TextSecondary = Color(0xFFA1A1B5)
@@ -29,7 +29,7 @@ object VibeColors {
 private val VibeDarkColorScheme = darkColorScheme(
     primary = VibeColors.Emerald,
     onPrimary = Color(0xFF04140A),
-    secondary = VibeColors.AudiusViolet,
+    secondary = VibeColors.VaultViolet,
     onSecondary = Color.White,
     tertiary = VibeColors.YouTubeCrimson,
     background = VibeColors.ObsidianBg,

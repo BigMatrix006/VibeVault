@@ -10,9 +10,9 @@ import org.junit.Test
 
 class PlaylistQueueComplianceTest {
 
-    private val ytTrack = Track("yt:1", TrackSource.YOUTUBE, "1", "Video Song", "Artist Y", hasVideo = true)
-    private val audiusTrack = Track("audius:2", TrackSource.AUDIUS, "2", "Audio Song", "Artist A", hasVideo = false)
-    private val audiusTrack2 = Track("audius:3", TrackSource.AUDIUS, "3", "Second Audio", "Artist B", hasVideo = false)
+    private val track1 = Track("yt:1", TrackSource.YOUTUBE, "1", "Video Song", "Artist Y", hasVideo = true)
+    private val track2 = Track("yt:2", TrackSource.YOUTUBE, "2", "Second Song", "Artist A", hasVideo = true)
+    private val track3 = Track("yt:3", TrackSource.YOUTUBE, "3", "Third Song", "Artist B", hasVideo = true)
 
     @Test
     fun validatePlaylistName_rejectsBlankAndOverlongNames() {
@@ -26,9 +26,9 @@ class PlaylistQueueComplianceTest {
 
     @Test
     fun reorderTracks_movesItemCleanlyAndIgnoresInvalidBounds() {
-        val list = listOf(ytTrack, audiusTrack, audiusTrack2)
+        val list = listOf(track1, track2, track3)
         val moved = PlaylistQueueCoordinator.reorderTracks(list, 0, 2)
-        assertEquals(listOf("audius:2", "audius:3", "yt:1"), moved.map { it.id })
+        assertEquals(listOf("yt:2", "yt:3", "yt:1"), moved.map { it.id })
 
         val unchanged = PlaylistQueueCoordinator.reorderTracks(list, -1, 10)
         assertEquals(list, unchanged)
@@ -37,29 +37,20 @@ class PlaylistQueueComplianceTest {
     @Test
     fun filterNewTracksForPlaylist_deduplicatesExistingAndIncoming() {
         val filtered = PlaylistQueueCoordinator.filterNewTracksForPlaylist(
-            existing = listOf(ytTrack),
-            incoming = listOf(ytTrack, audiusTrack, audiusTrack, audiusTrack2)
+            existing = listOf(track1),
+            incoming = listOf(track1, track2, track2, track3)
         )
-        assertEquals(listOf("audius:2", "audius:3"), filtered.map { it.id })
+        assertEquals(listOf("yt:2", "yt:3"), filtered.map { it.id })
     }
 
     @Test
-    fun planTransition_enforcesCompliantDualEngineHandoff() {
-        // Audius -> YouTube must pause Audius Media3 and require visible YouTube IFrame surface
-        val toYt = PlaylistQueueCoordinator.planTransition(audiusTrack, ytTrack)
-        assertTrue(toYt.mustPauseOutgoing)
-        assertTrue(toYt.requiresVisibleVideoSurface)
-        assertFalse(toYt.supportsBackgroundAudio)
+    fun planTransition_enforcesVisibleYouTubeIframeSurface() {
+        val next = PlaylistQueueCoordinator.planTransition(track1, track2)
+        assertTrue(next.requiresVisibleVideoSurface)
+        assertTrue(next.isTrackChange)
 
-        // YouTube -> Audius must pause YouTube IFrame and enable background Media3 audio
-        val toAudius = PlaylistQueueCoordinator.planTransition(ytTrack, audiusTrack)
-        assertTrue(toAudius.mustPauseOutgoing)
-        assertFalse(toAudius.requiresVisibleVideoSurface)
-        assertTrue(toAudius.supportsBackgroundAudio)
-
-        // Audius -> Audius stays on the same Media3 engine
-        val sameEngine = PlaylistQueueCoordinator.planTransition(audiusTrack, audiusTrack2)
-        assertFalse(sameEngine.mustPauseOutgoing)
-        assertTrue(sameEngine.supportsBackgroundAudio)
+        val same = PlaylistQueueCoordinator.planTransition(track1, track1)
+        assertTrue(same.requiresVisibleVideoSurface)
+        assertFalse(same.isTrackChange)
     }
 }

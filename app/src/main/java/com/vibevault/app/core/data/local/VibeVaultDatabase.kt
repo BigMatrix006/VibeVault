@@ -12,10 +12,9 @@ import androidx.room.RoomDatabase
         PlaylistEntity::class,
         PlaylistTrackCrossRef::class,
         PlaybackHistoryEntity::class,
-        DspPresetEntity::class,
         QueueItemEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class VibeVaultDatabase : RoomDatabase() {

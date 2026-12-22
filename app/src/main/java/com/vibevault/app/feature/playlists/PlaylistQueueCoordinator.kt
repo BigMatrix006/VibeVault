@@ -1,11 +1,10 @@
 package com.vibevault.app.feature.playlists
 
 import com.vibevault.app.core.model.Track
-import com.vibevault.app.core.model.TrackSource
 
 /**
- * Pure domain rules for playlists, drag-to-reorder math, and Play Store–compliant
- * cross-source queue handoff between YouTube (visible IFrame surface) and Audius (Media3 audio).
+ * Pure domain rules for Mood Vault playlists, drag-to-reorder math, and Play Store–compliant
+ * YouTube IFrame Player queue transitions.
  */
 object PlaylistQueueCoordinator {
 
@@ -16,31 +15,25 @@ object PlaylistQueueCoordinator {
         data class Invalid(val reason: String) : ValidationResult()
     }
 
-    enum class PlaybackEngineTarget {
-        YOUTUBE_VISIBLE_IFRAME,
-        AUDIUS_MEDIA3_BACKGROUND
-    }
-
-    data class HandoffPlan(
-        val outgoingEngine: PlaybackEngineTarget?,
-        val incomingEngine: PlaybackEngineTarget,
-        val mustPauseOutgoing: Boolean,
-        val requiresVisibleVideoSurface: Boolean,
-        val supportsBackgroundAudio: Boolean
+    data class QueueTransitionPlan(
+        val outgoingTrackId: String?,
+        val incomingTrackId: String,
+        val requiresVisibleVideoSurface: Boolean = true,
+        val isTrackChange: Boolean = outgoingTrackId != incomingTrackId
     )
 
     fun validatePlaylistName(rawName: String): ValidationResult {
         val trimmed = rawName.trim().replace(Regex("\\s+"), " ")
         return when {
-            trimmed.isEmpty() -> ValidationResult.Invalid("Playlist name cannot be empty")
+            trimmed.isEmpty() -> ValidationResult.Invalid("Vault name cannot be empty")
             trimmed.length > MAX_PLAYLIST_NAME_LENGTH ->
-                ValidationResult.Invalid("Playlist name must be $MAX_PLAYLIST_NAME_LENGTH characters or fewer")
+                ValidationResult.Invalid("Vault name must be $MAX_PLAYLIST_NAME_LENGTH characters or fewer")
             else -> ValidationResult.Valid(trimmed)
         }
     }
 
     /**
-     * Reorders tracks safely for drag-and-drop playlists without out-of-bounds crashes.
+     * Reorders tracks safely for drag-and-drop Mood Vaults without out-of-bounds crashes.
      */
     fun reorderTracks(tracks: List<Track>, fromIndex: Int, toIndex: Int): List<Track> {
         if (tracks.size < 2) return tracks
@@ -54,7 +47,7 @@ object PlaylistQueueCoordinator {
     }
 
     /**
-     * Filters out tracks already present in a playlist when performing batch additions.
+     * Filters out tracks already present in a Mood Vault when performing batch additions.
      */
     fun filterNewTracksForPlaylist(existing: List<Track>, incoming: List<Track>): List<Track> {
         val existingIds = existing.mapTo(HashSet(existing.size)) { it.id }
@@ -62,29 +55,14 @@ object PlaylistQueueCoordinator {
         return incoming.filter { it.id !in existingIds && seenIncoming.add(it.id) }
     }
 
-    fun engineFor(track: Track): PlaybackEngineTarget = when (track.source) {
-        TrackSource.YOUTUBE -> PlaybackEngineTarget.YOUTUBE_VISIBLE_IFRAME
-        TrackSource.AUDIUS -> PlaybackEngineTarget.AUDIUS_MEDIA3_BACKGROUND
-    }
-
-    fun requiresVisibleVideoSurface(track: Track): Boolean =
-        track.source == TrackSource.YOUTUBE
-
-    fun supportsBackgroundAudio(track: Track): Boolean =
-        track.source == TrackSource.AUDIUS
-
     /**
-     * Plans a compliant cross-source transition between two tracks in a unified queue.
+     * Every YouTube track in VibeVault plays strictly inside the visible official IFrame Player surface.
      */
-    fun planTransition(outgoing: Track?, incoming: Track): HandoffPlan {
-        val outEngine = outgoing?.let(::engineFor)
-        val inEngine = engineFor(incoming)
-        return HandoffPlan(
-            outgoingEngine = outEngine,
-            incomingEngine = inEngine,
-            mustPauseOutgoing = outEngine != null && outEngine != inEngine,
-            requiresVisibleVideoSurface = requiresVisibleVideoSurface(incoming),
-            supportsBackgroundAudio = supportsBackgroundAudio(incoming)
+    fun planTransition(outgoing: Track?, incoming: Track): QueueTransitionPlan =
+        QueueTransitionPlan(
+            outgoingTrackId = outgoing?.id,
+            incomingTrackId = incoming.id,
+            requiresVisibleVideoSurface = true,
+            isTrackChange = outgoing?.id != incoming.id
         )
-    }
 }

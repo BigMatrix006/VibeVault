@@ -7,7 +7,7 @@ MANIFEST_PATH="$REPO_ROOT/app/src/main/AndroidManifest.xml"
 SRC_MAIN="$REPO_ROOT/app/src/main"
 AAPT2="$(find "${ANDROID_HOME:-/workspace/android-sdk}/build-tools" -name aapt2 2>/dev/null | sort -V | tail -n 1 || true)"
 
-echo "=== VibeVault QA, Hard Zero-Placeholder & Play Store Compliance Gate ==="
+echo "=== VibeVault QA, Pure-YouTube, Zero-Placeholder & Play Store Compliance Gate ==="
 
 # 1. Check APK exists and is non-empty
 if [[ ! -f "$APK_PATH" ]]; then
@@ -29,21 +29,21 @@ if [[ -n "$AAPT2" ]]; then
   echo "$BADGING" | grep -q "targetSdkVersion:'34'" || { echo "[FAIL] Expected targetSdk 34"; exit 1; }
   echo "[PASS] APK metadata verified (com.vibevault.app, minSdk=26, targetSdk=34)"
 
-  for perm in READ_MEDIA_AUDIO READ_EXTERNAL_STORAGE WRITE_EXTERNAL_STORAGE MANAGE_EXTERNAL_STORAGE; do
+  for perm in READ_MEDIA_AUDIO READ_EXTERNAL_STORAGE WRITE_EXTERNAL_STORAGE MANAGE_EXTERNAL_STORAGE FOREGROUND_SERVICE_MEDIA_PLAYBACK; do
     if echo "$BADGING" | grep -q "android.permission.$perm"; then
-      echo "[FAIL] Forbidden local-file permission found in APK: $perm"
+      echo "[FAIL] Forbidden/unused permission found in APK: $perm"
       exit 1
     fi
   done
-  echo "[PASS] Zero forbidden local-storage permissions in compiled APK"
+  echo "[PASS] Zero forbidden local-storage or background-media permissions in compiled APK"
 
-  for perm in INTERNET FOREGROUND_SERVICE_MEDIA_PLAYBACK; do
+  for perm in INTERNET ACCESS_NETWORK_STATE; do
     if ! echo "$BADGING" | grep -q "android.permission.$perm"; then
       echo "[FAIL] Missing required permission in APK: $perm"
       exit 1
     fi
   done
-  echo "[PASS] Required online + Media3 playback permissions verified"
+  echo "[PASS] Required online YouTube permissions verified"
 else
   echo "[WARN] aapt2 not found; falling back to zip integrity check"
   unzip -tq "$APK_PATH"
@@ -56,18 +56,17 @@ if ! grep -q 'android:usesCleartextTraffic="false"' "$MANIFEST_PATH"; then
 fi
 echo "[PASS] HTTPS-only traffic enforced in AndroidManifest.xml"
 
-# 4. Play Store compliance source scan (no scraping / InnerTube / MediaStore)
-if grep -RniE "youtubei/v1|innertube|yt-dlp|MediaStore\.Audio" "$SRC_MAIN" >/dev/null 2>&1; then
-  echo "[FAIL] Forbidden scraping or MediaStore reference found in app/src/main!"
-  grep -RniE "youtubei/v1|innertube|yt-dlp|MediaStore\.Audio" "$SRC_MAIN"
+# 4. Pure-YouTube & Play Store compliance source scan (zero Audius, zero scraping, zero MediaStore)
+if grep -RniE "audius|youtubei/v1|innertube|yt-dlp|MediaStore\.Audio" "$SRC_MAIN" "$REPO_ROOT/app/build.gradle.kts" >/dev/null 2>&1; then
+  echo "[FAIL] Forbidden Audius, scraping, or MediaStore reference found!"
+  grep -RniE "audius|youtubei/v1|innertube|yt-dlp|MediaStore\.Audio" "$SRC_MAIN" "$REPO_ROOT/app/build.gradle.kts"
   exit 1
 fi
-echo "[PASS] Source compliance audit clean (no scraping, no InnerTube, no MediaStore)"
+echo "[PASS] Source & Gradle audit clean (100% pure YouTube: zero Audius, zero scraping, zero MediaStore)"
 
 # 5. Hard Zero-Placeholder / Dead-Button Audit
 FAIL_AUDIT=0
 
-# 5a. TODO / FIXME / NotImplementedError / TODO()
 if grep -RniE "\bTODO\b|\bFIXME\b|NotImplementedError|TODO\(" "$SRC_MAIN" >/dev/null 2>&1; then
   echo "[FAIL] Found TODO / FIXME / NotImplementedError in app/src/main:"
   grep -RniE "\bTODO\b|\bFIXME\b|NotImplementedError|TODO\(" "$SRC_MAIN"
@@ -76,7 +75,6 @@ else
   echo "[PASS] Zero TODO / FIXME / NotImplementedError stubs in app/src/main"
 fi
 
-# 5b. Empty click/action lambdas: onClick = {}, clickable {}, onValueChange = {}, onDismiss = {}
 if grep -RnE "(onClick|onDismiss|onDismissRequest|onValueChange|onCheckedChange|onToggle|onAction)\s*=\s*\{\s*\}|\.clickable\s*(\([^)]*\))?\s*\{\s*\}" "$SRC_MAIN" >/dev/null 2>&1; then
   echo "[FAIL] Found dead/empty click or action lambda in app/src/main:"
   grep -RnE "(onClick|onDismiss|onDismissRequest|onValueChange|onCheckedChange|onToggle|onAction)\s*=\s*\{\s*\}|\.clickable\s*(\([^)]*\))?\s*\{\s*\}" "$SRC_MAIN"
@@ -85,7 +83,6 @@ else
   echo "[PASS] Zero empty onClick / clickable / action lambdas in app/src/main"
 fi
 
-# 5c. Placeholder UI copy ("coming soon", "not implemented", "placeholder")
 if grep -RniE "coming soon|not implemented yet|placeholder screen" "$SRC_MAIN" >/dev/null 2>&1; then
   echo "[FAIL] Found placeholder UI copy in app/src/main:"
   grep -RniE "coming soon|not implemented yet|placeholder screen" "$SRC_MAIN"
@@ -99,4 +96,4 @@ if [[ "$FAIL_AUDIT" -ne 0 ]]; then
   exit 1
 fi
 
-echo "=== ALL QA, ZERO-PLACEHOLDER & COMPLIANCE GATES PASSED ==="
+echo "=== ALL PURE-YOUTUBE, ZERO-PLACEHOLDER & COMPLIANCE GATES PASSED ==="

@@ -173,7 +173,7 @@ fun LibraryScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "This Mood Vault is ready for your vibes. Tap + on any YouTube or Audius track to vault it here.",
+                        text = "This Mood Vault is ready for your vibes. Tap + on any YouTube track to vault it here.",
                         color = VibeColors.TextSecondary,
                         style = MaterialTheme.typography.bodyLarge
                     )
@@ -296,7 +296,7 @@ fun LibraryScreen(
                                     Brush.horizontalGradient(
                                         listOf(
                                             VibeColors.Emerald.copy(alpha = 0.36f),
-                                            VibeColors.AudiusViolet.copy(alpha = 0.32f)
+                                            VibeColors.VaultViolet.copy(alpha = 0.32f)
                                         )
                                     )
                                 )
@@ -318,7 +318,7 @@ fun LibraryScreen(
                             Column {
                                 Text("Vaulted Vibes", style = MaterialTheme.typography.titleLarge)
                                 Text(
-                                    "${likedTracks.size} treasured songs & videos across YouTube & Audius",
+                                    "${likedTracks.size} treasured YouTube songs & music videos",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = VibeColors.TextSecondary
                                 )
@@ -339,7 +339,7 @@ fun LibraryScreen(
                                 ) {
                                     Text("Create your first Mood Vault", style = MaterialTheme.typography.titleMedium)
                                     Text(
-                                        "Blend YouTube music videos and Audius tracks inside one curated Vault with seamless playback handoff.",
+                                        "Collect your favorite YouTube songs and music videos inside curated Mood Vaults.",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = VibeColors.TextSecondary
                                     )
@@ -455,7 +455,7 @@ fun LibraryScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Your recently played YouTube and Audius vibes will appear here.",
+                            text = "Your recently played YouTube vibes will appear here.",
                             color = VibeColors.TextSecondary,
                             style = MaterialTheme.typography.bodyLarge
                         )

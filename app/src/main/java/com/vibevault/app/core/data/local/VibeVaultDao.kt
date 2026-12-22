@@ -102,12 +102,6 @@ interface VibeVaultDao {
     )
     fun observePlaylistTracks(playlistId: Long): Flow<List<TrackEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertDspPreset(preset: DspPresetEntity)
-
-    @Query("SELECT * FROM dsp_presets ORDER BY name ASC")
-    fun observeDspPresets(): Flow<List<DspPresetEntity>>
-
     @Query("DELETE FROM queue_items")
     suspend fun clearQueue()
 

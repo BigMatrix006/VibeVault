@@ -14,7 +14,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /**
- * Official YouTube Data API v3 client for online music & video search.
+ * Official YouTube Data API v3 client for online music & video search and trending charts.
  * Strictly compliant: metadata/search only; playback runs exclusively through
  * the visible official YouTube IFrame Player API.
  */
@@ -23,14 +23,68 @@ class YouTubeDataApiClient(
     private val json: Json = Json { ignoreUnknownKeys = true },
     private val apiKeyProvider: () -> String = { BuildConfig.YOUTUBE_API_KEY }
 ) {
-    suspend fun searchMusicVideos(
-        query: String,
-        maxResults: Int = 15
+    fun hasConfiguredApiKey(): Boolean = apiKeyProvider().trim().isNotEmpty()
+
+    suspend fun getTrendingMusicVideos(
+        maxResults: Int = 20,
+        regionCode: String = "US"
     ): Result<List<Track>> = withContext(Dispatchers.IO) {
         val apiKey = apiKeyProvider().trim()
         if (apiKey.isEmpty()) {
             return@withContext Result.failure(
-                IllegalStateException("YOUTUBE_API_KEY is not configured yet.")
+                IllegalStateException("Add your YouTube Data API v3 key to load live YouTube trending charts.")
+            )
+        }
+        runCatching {
+            val url = "https://www.googleapis.com/youtube/v3/videos".toHttpUrl().newBuilder()
+                .addQueryParameter("part", "snippet,contentDetails")
+                .addQueryParameter("chart", "mostPopular")
+                .addQueryParameter("videoCategoryId", "10") // Music
+                .addQueryParameter("regionCode", regionCode)
+                .addQueryParameter("maxResults", maxResults.coerceIn(1, 25).toString())
+                .addQueryParameter("key", apiKey)
+                .build()
+
+            val body = httpClient.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+                if (!resp.isSuccessful) error("YouTube Data API error: HTTP ${resp.code}")
+                resp.body?.string().orEmpty()
+            }
+
+            val items = json.parseToJsonElement(body).jsonObject["items"]?.jsonArray.orEmpty()
+            items.mapNotNull { el ->
+                val obj = el.jsonObject
+                val videoId = obj["id"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                val snippet = obj["snippet"]?.jsonObject ?: return@mapNotNull null
+                val title = snippet["title"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                val channel = snippet["channelTitle"]?.jsonPrimitive?.content ?: "YouTube"
+                val thumbs = snippet["thumbnails"]?.jsonObject
+                val artwork = thumbs?.get("high")?.jsonObject?.get("url")?.jsonPrimitive?.content
+                    ?: thumbs?.get("medium")?.jsonObject?.get("url")?.jsonPrimitive?.content
+                    ?: thumbs?.get("default")?.jsonObject?.get("url")?.jsonPrimitive?.content
+                val iso = obj["contentDetails"]?.jsonObject?.get("duration")?.jsonPrimitive?.content.orEmpty()
+
+                Track(
+                    id = Track.canonicalId(TrackSource.YOUTUBE, videoId),
+                    source = TrackSource.YOUTUBE,
+                    externalId = videoId,
+                    title = htmlUnescape(title),
+                    artist = htmlUnescape(channel),
+                    durationMs = parseIso8601DurationMs(iso),
+                    artworkUrl = artwork,
+                    hasVideo = true
+                )
+            }
+        }
+    }
+
+    suspend fun searchMusicVideos(
+        query: String,
+        maxResults: Int = 20
+    ): Result<List<Track>> = withContext(Dispatchers.IO) {
+        val apiKey = apiKeyProvider().trim()
+        if (apiKey.isEmpty()) {
+            return@withContext Result.failure(
+                IllegalStateException("Add your YouTube Data API v3 key to search YouTube, or paste any YouTube link.")
             )
         }
         runCatching {
@@ -101,6 +155,8 @@ class YouTubeDataApiClient(
     }
 
     companion object {
+        private val ISO_DURATION_REGEX = Regex("""^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$""")
+
         private val YT_URL_PATTERNS = listOf(
             Regex("""(?:https?://)?(?:www\.|m\.|music\.)?youtube\.com/watch\?(?:[^#]*&)?v=([A-Za-z0-9_-]{11})"""),
             Regex("""(?:https?://)?youtu\.be/([A-Za-z0-9_-]{11})"""),
@@ -128,8 +184,6 @@ class YouTubeDataApiClient(
                 hasVideo = true
             )
         }
-
-        private val ISO_DURATION_REGEX = Regex("""^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$""")
 
         fun parseIso8601DurationMs(iso: String): Long {
             val m = ISO_DURATION_REGEX.matchEntire(iso.trim()) ?: return 0L

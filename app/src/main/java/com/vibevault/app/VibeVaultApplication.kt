@@ -4,9 +4,7 @@ import android.app.Application
 import android.content.Context
 import com.vibevault.app.core.data.OnlineMusicRepository
 import com.vibevault.app.core.data.local.VibeVaultDatabase
-import com.vibevault.app.core.network.AudiusApiClient
 import com.vibevault.app.core.network.YouTubeDataApiClient
-import com.vibevault.app.core.playback.AudioDspController
 import com.vibevault.app.core.playback.PlaybackController
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -28,10 +26,8 @@ class AppContainer(context: Context) {
                 ?: BuildConfig.YOUTUBE_API_KEY
         }
     )
-    val audiusClient = AudiusApiClient(httpClient)
-    val repository = OnlineMusicRepository(database.dao(), youtubeClient, audiusClient)
-    val dspController = AudioDspController()
-    val playbackController = PlaybackController(appContext, repository)
+    val repository = OnlineMusicRepository(database.dao(), youtubeClient)
+    val playbackController = PlaybackController(repository)
 }
 
 class VibeVaultApplication : Application() {

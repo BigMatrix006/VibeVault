@@ -53,6 +53,8 @@ import java.util.Calendar
 @Composable
 fun HomeScreen(
     discoveryState: DiscoveryUiState,
+    trendingTracks: List<Track>,
+    hasYouTubeApiKey: Boolean,
     mostPlayed: List<Track>,
     likedIds: Set<String>,
     currentTrackId: String?,
@@ -61,6 +63,7 @@ fun HomeScreen(
     onPlayTrack: (Track, List<Track>) -> Unit,
     onToggleLike: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
+    onOpenSearch: () -> Unit,
     onRefresh: () -> Unit
 ) {
     val greeting = remember {
@@ -151,7 +154,7 @@ fun HomeScreen(
         }
 
         // Loading / Error Banner
-        if (discoveryState.isLoading && discoveryState.trendingAudius.isEmpty()) {
+        if (discoveryState.isLoading && trendingTracks.isEmpty()) {
             item {
                 Box(
                     modifier = Modifier
@@ -172,7 +175,42 @@ fun HomeScreen(
                     }
                 }
             }
-        } else if (discoveryState.error != null && discoveryState.trendingAudius.isEmpty()) {
+        } else if (!hasYouTubeApiKey && trendingTracks.isEmpty()) {
+            item {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    color = VibeColors.SurfaceCard
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Connect YouTube to unlock live discovery",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = VibeColors.TextPrimary
+                        )
+                        Text(
+                            text = "Enter your YouTube Data API v3 key in Search—or paste any YouTube link right now to start playing inside Your Vault.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = VibeColors.TextSecondary
+                        )
+                        Button(
+                            onClick = onOpenSearch,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = VibeColors.Emerald,
+                                contentColor = Color.Black
+                            )
+                        ) {
+                            Text("Open Search & Setup")
+                        }
+                    }
+                }
+            }
+        } else if (discoveryState.error != null && trendingTracks.isEmpty()) {
             item {
                 Surface(
                     modifier = Modifier
@@ -265,12 +303,12 @@ fun HomeScreen(
             }
         }
 
-        // Trending on Audius
-        if (discoveryState.trendingAudius.isNotEmpty()) {
+        // Trending on YouTube
+        if (trendingTracks.isNotEmpty()) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = "Trending on Audius",
+                        text = "Trending on YouTube",
                         style = MaterialTheme.typography.titleLarge,
                         color = VibeColors.TextPrimary,
                         modifier = Modifier.padding(horizontal = 16.dp)
@@ -279,12 +317,12 @@ fun HomeScreen(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(discoveryState.trendingAudius.take(12), key = { "trend_${it.id}" }) { track ->
+                        items(trendingTracks.take(12), key = { "trend_${it.id}" }) { track ->
                             TrackSquareCard(
                                 track = track,
                                 isCurrent = track.id == currentTrackId,
                                 isPlaying = isPlaying,
-                                onClick = { onPlayTrack(track, discoveryState.trendingAudius) }
+                                onClick = { onPlayTrack(track, trendingTracks) }
                             )
                         }
                     }
@@ -293,7 +331,7 @@ fun HomeScreen(
         }
 
         // Fresh Picks / On Repeat
-        val featuredList = if (mostPlayed.isNotEmpty()) mostPlayed else discoveryState.trendingAudius.drop(6)
+        val featuredList = if (mostPlayed.isNotEmpty()) mostPlayed else trendingTracks.drop(6)
         if (featuredList.isNotEmpty()) {
             item {
                 Text(
@@ -326,7 +364,7 @@ private fun SmartMixCard(
 ) {
     val accent = when {
         mix.id.contains("video") -> VibeColors.YouTubeCrimson
-        mix.id.contains("audius") -> VibeColors.AudiusViolet
+        mix.id.contains("fresh") || mix.id.contains("discovery") -> VibeColors.VaultViolet
         else -> VibeColors.Emerald
     }
     Column(

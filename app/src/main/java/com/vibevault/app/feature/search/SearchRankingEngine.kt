@@ -2,11 +2,10 @@ package com.vibevault.app.feature.search
 
 import com.vibevault.app.core.model.SearchFilter
 import com.vibevault.app.core.model.Track
-import com.vibevault.app.core.model.TrackSource
 
 /**
- * Ranks, filters, deduplicates, and generates instant suggestions for unified
- * online search across YouTube Data API v3, Audius REST API, and Room FTS5 history.
+ * Ranks, filters, deduplicates, and generates instant suggestions for
+ * 100% YouTube Data API v3 search + Room FTS5 saved Vault tracks.
  */
 object SearchRankingEngine {
 
@@ -14,40 +13,31 @@ object SearchRankingEngine {
         query: String,
         filter: SearchFilter,
         youtubeResults: List<Track>,
-        audiusResults: List<Track>,
         savedTracks: List<Track> = emptyList()
     ): List<Track> {
         val normalizedQuery = normalize(query)
         if (normalizedQuery.isEmpty()) return emptyList()
 
         val candidates = when (filter) {
-            SearchFilter.ALL -> youtubeResults + audiusResults + savedTracks
-            SearchFilter.YOUTUBE -> (youtubeResults + savedTracks).filter { it.source == TrackSource.YOUTUBE }
-            SearchFilter.AUDIUS -> (audiusResults + savedTracks).filter { it.source == TrackSource.AUDIUS }
-            SearchFilter.VIDEOS -> (youtubeResults + savedTracks).filter {
-                it.source == TrackSource.YOUTUBE && it.hasVideo
-            }
-            SearchFilter.ARTISTS -> youtubeResults + audiusResults + savedTracks
+            SearchFilter.ALL -> youtubeResults + savedTracks
+            SearchFilter.SONGS -> youtubeResults + savedTracks
+            SearchFilter.VIDEOS -> (youtubeResults + savedTracks).filter { it.hasVideo }
+            SearchFilter.ARTISTS -> youtubeResults + savedTracks
         }
 
         val deduped = deduplicate(candidates)
 
-        val scored = deduped.map { track ->
+        return deduped.map { track ->
             track to scoreTrack(track, normalizedQuery, filter)
         }.sortedWith(
             compareByDescending<Pair<Track, Int>> { it.second }
                 .thenByDescending { it.first.playCount }
                 .thenBy { it.first.title.lowercase() }
         ).map { it.first }
-
-        if (filter == SearchFilter.ALL) {
-            return balanceSources(scored)
-        }
-        return scored
     }
 
     /**
-     * Generates instant typeahead suggestions from recent queries, saved library tracks, and trending tracks.
+     * Generates instant typeahead suggestions from recent queries and saved/trending Vault tracks.
      */
     fun buildSuggestions(
         query: String,
@@ -83,7 +73,7 @@ object SearchRankingEngine {
 
     /**
      * Sanitizes arbitrary user input into a safe Room FTS5 prefix query.
-     * Prevents SQLite FTS syntax errors on punctuation or stray operators.
+     * Strips punctuation and SQLite FTS5 boolean operators (AND, OR, NOT, NEAR).
      */
     fun buildSafeFtsQuery(rawQuery: String): String {
         val reservedOps = setOf("and", "or", "not", "near")
@@ -119,9 +109,16 @@ object SearchRankingEngine {
             score += matchedTokens * 18
         }
 
+        if (filter == SearchFilter.VIDEOS && (title.contains("official video") || title.contains("music video"))) {
+            score += 25
+        }
+        if (filter == SearchFilter.SONGS && (title.contains("official audio") || title.contains("lyrics"))) {
+            score += 20
+        }
+
         if (genre.isNotEmpty() && genre.contains(query)) score += 15
         if (track.isLiked) score += 12
-        score += (track.playCount.coerceAtMost(20))
+        score += track.playCount.coerceAtMost(20)
         if (filter == SearchFilter.VIDEOS && track.hasVideo) score += 20
 
         return score
@@ -137,34 +134,11 @@ object SearchRankingEngine {
                 byId[track.id] = existing.copy(
                     isLiked = existing.isLiked || track.isLiked,
                     playCount = maxOf(existing.playCount, track.playCount),
-                    artworkUrl = existing.artworkUrl ?: track.artworkUrl,
-                    streamUrl = existing.streamUrl ?: track.streamUrl
+                    artworkUrl = existing.artworkUrl ?: track.artworkUrl
                 )
             }
         }
         return byId.values.toList()
-    }
-
-    /**
-     * Keeps the top result on top while gently interleaving YouTube and Audius so neither
-     * pillar drowns out the other in merged SearchFilter.ALL feeds.
-     */
-    private fun balanceSources(ranked: List<Track>): List<Track> {
-        val yt = ranked.filter { it.source == TrackSource.YOUTUBE }
-        val audius = ranked.filter { it.source == TrackSource.AUDIUS }
-        if (yt.isEmpty() || audius.isEmpty()) return ranked
-
-        val firstIsYt = ranked.first().source == TrackSource.YOUTUBE
-        val primary = if (firstIsYt) yt else audius
-        val secondary = if (firstIsYt) audius else yt
-
-        val merged = ArrayList<Track>(ranked.size)
-        val maxLen = maxOf(primary.size, secondary.size)
-        for (i in 0 until maxLen) {
-            primary.getOrNull(i)?.let(merged::add)
-            secondary.getOrNull(i)?.let(merged::add)
-        }
-        return merged
     }
 
     private fun normalize(value: String): String =

@@ -1,46 +1,30 @@
 package com.vibevault.app.core.playback
 
-import android.content.Context
-import android.content.Intent
-import androidx.core.content.ContextCompat
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
 import com.vibevault.app.core.data.OnlineMusicRepository
 import com.vibevault.app.core.model.PlaybackMode
 import com.vibevault.app.core.model.PlaybackState
 import com.vibevault.app.core.model.QueueState
 import com.vibevault.app.core.model.RepeatMode
 import com.vibevault.app.core.model.Track
-import com.vibevault.app.core.model.TrackSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Unified PlaybackController coordinating:
- * - Official visible YouTube IFrame Player for TrackSource.YOUTUBE
- * - Media3 ExoPlayer (foreground MediaSessionService) for TrackSource.AUDIUS
- *
- * Includes real shuffle navigation, live liked-state synchronization with Room,
- * persistent queue restoration/saving, and playback-synced visualizer levels.
+ * Pure YouTube PlaybackController backed by the official visible YouTube IFrame Player API.
+ * Includes real shuffle navigation, live liked-state sync with Room, persistent queue
+ * save/restore, queue mutations, and playback-synced visualizer levels.
  */
 class PlaybackController(
-    private val appContext: Context,
     private val repository: OnlineMusicRepository
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -51,9 +35,6 @@ class PlaybackController(
     private val _queueState = MutableStateFlow(QueueState())
     val queueState: StateFlow<QueueState> = _queueState.asStateFlow()
 
-    private var audiusPlayer: ExoPlayer? = null
-    private var pendingAudiusTrack: Track? = null
-    private var progressJob: Job? = null
     private val visitedShuffleIndices = mutableSetOf<Int>()
     @Volatile
     private var likedIdsCache: Set<String> = emptySet()
@@ -83,26 +64,22 @@ class PlaybackController(
 
     val youtubeBridge = YouTubePlayerBridge(
         onStateChanged = { isPlaying, isBuffering ->
-            if (_playbackState.value.currentTrack?.source == TrackSource.YOUTUBE) {
-                _playbackState.update {
-                    it.copy(
-                        isPlaying = isPlaying,
-                        isBuffering = isBuffering,
-                        audioLevels = if (isPlaying) sampleLevels(it.positionMs) else emptyList(),
-                        errorMessage = null
-                    )
-                }
+            _playbackState.update {
+                it.copy(
+                    isPlaying = isPlaying,
+                    isBuffering = isBuffering,
+                    audioLevels = if (isPlaying) sampleLevels(it.positionMs) else emptyList(),
+                    errorMessage = null
+                )
             }
         },
         onProgressChanged = { posMs, durMs ->
-            if (_playbackState.value.currentTrack?.source == TrackSource.YOUTUBE) {
-                _playbackState.update {
-                    it.copy(
-                        positionMs = posMs,
-                        durationMs = if (durMs > 0L) durMs else it.durationMs,
-                        audioLevels = if (it.isPlaying) sampleLevels(posMs) else emptyList()
-                    )
-                }
+            _playbackState.update {
+                it.copy(
+                    positionMs = posMs,
+                    durationMs = if (durMs > 0L) durMs else it.durationMs,
+                    audioLevels = if (it.isPlaying) sampleLevels(posMs) else emptyList()
+                )
             }
         },
         onTrackEnded = { handleTrackEnded() },
@@ -112,63 +89,6 @@ class PlaybackController(
             }
         }
     )
-
-    private val audiusListener = object : Player.Listener {
-        override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (_playbackState.value.currentTrack?.source == TrackSource.AUDIUS) {
-                _playbackState.update {
-                    it.copy(
-                        isPlaying = isPlaying,
-                        audioLevels = if (isPlaying) sampleLevels(it.positionMs) else emptyList()
-                    )
-                }
-            }
-        }
-
-        override fun onPlaybackStateChanged(playbackState: Int) {
-            if (_playbackState.value.currentTrack?.source != TrackSource.AUDIUS) return
-            when (playbackState) {
-                Player.STATE_BUFFERING -> _playbackState.update { it.copy(isBuffering = true) }
-                Player.STATE_READY -> _playbackState.update {
-                    it.copy(
-                        isBuffering = false,
-                        durationMs = audiusPlayer?.duration?.coerceAtLeast(0L) ?: it.durationMs,
-                        errorMessage = null
-                    )
-                }
-                Player.STATE_ENDED -> handleTrackEnded()
-                else -> Unit
-            }
-        }
-
-        override fun onPlayerError(error: PlaybackException) {
-            _playbackState.update {
-                it.copy(
-                    isPlaying = false,
-                    isBuffering = false,
-                    audioLevels = emptyList(),
-                    errorMessage = "Audio stream error: ${error.errorCodeName}"
-                )
-            }
-        }
-    }
-
-    fun bindAudiusPlayer(player: ExoPlayer) {
-        audiusPlayer?.removeListener(audiusListener)
-        audiusPlayer = player
-        player.addListener(audiusListener)
-        startAudiusProgressLoop()
-        pendingAudiusTrack?.let { track ->
-            pendingAudiusTrack = null
-            playAudiusTrackInternal(player, track)
-        }
-    }
-
-    fun unbindAudiusPlayer() {
-        progressJob?.cancel()
-        audiusPlayer?.removeListener(audiusListener)
-        audiusPlayer = null
-    }
 
     fun playTrack(track: Track, queue: List<Track> = listOf(track)) {
         val syncedTrack = track.copy(isLiked = track.id in likedIdsCache || track.isLiked)
@@ -234,33 +154,19 @@ class PlaybackController(
 
     fun togglePlayPause() {
         val state = _playbackState.value
-        val track = state.currentTrack ?: _queueState.value.currentTrack ?: return
         if (state.currentTrack == null) {
-            startTrackAtCurrentIndex()
+            if (_queueState.value.currentTrack != null) {
+                startTrackAtCurrentIndex()
+            }
             return
         }
-        when (track.source) {
-            TrackSource.YOUTUBE -> if (state.isPlaying) youtubeBridge.pause() else youtubeBridge.play()
-            TrackSource.AUDIUS -> {
-                val p = audiusPlayer
-                if (p == null) {
-                    startTrackAtCurrentIndex()
-                } else if (p.isPlaying) {
-                    p.pause()
-                } else {
-                    p.play()
-                }
-            }
-        }
+        if (state.isPlaying) youtubeBridge.pause() else youtubeBridge.play()
     }
 
     fun seekTo(positionMs: Long) {
-        val track = _playbackState.value.currentTrack ?: return
+        if (_playbackState.value.currentTrack == null) return
         val clamped = positionMs.coerceAtLeast(0L)
-        when (track.source) {
-            TrackSource.YOUTUBE -> youtubeBridge.seekTo(clamped)
-            TrackSource.AUDIUS -> audiusPlayer?.seekTo(clamped)
-        }
+        youtubeBridge.seekTo(clamped)
         _playbackState.update { it.copy(positionMs = clamped) }
     }
 
@@ -343,74 +249,13 @@ class PlaybackController(
                 isBuffering = true,
                 positionMs = 0L,
                 durationMs = track.durationMs,
-                playbackMode = if (track.source == TrackSource.YOUTUBE) PlaybackMode.VIDEO else PlaybackMode.AUDIO,
-                hasVideoTrack = track.source == TrackSource.YOUTUBE,
+                playbackMode = PlaybackMode.VIDEO,
+                hasVideoTrack = true,
                 audioLevels = emptyList(),
                 errorMessage = null
             )
         }
-
-        when (track.source) {
-            TrackSource.YOUTUBE -> {
-                audiusPlayer?.pause()
-                youtubeBridge.loadVideo(track.externalId)
-            }
-            TrackSource.AUDIUS -> {
-                youtubeBridge.pause()
-                val p = audiusPlayer
-                if (p != null) {
-                    playAudiusTrackInternal(p, track)
-                } else {
-                    pendingAudiusTrack = track
-                    val intent = Intent(appContext, AudiusPlaybackService::class.java)
-                    ContextCompat.startForegroundService(appContext, intent)
-                }
-            }
-        }
-    }
-
-    private fun playAudiusTrackInternal(player: ExoPlayer, track: Track) {
-        val url = track.streamUrl
-        if (url.isNullOrBlank()) {
-            _playbackState.update {
-                it.copy(isBuffering = false, errorMessage = "Missing Audius stream URL")
-            }
-            return
-        }
-        val mediaItem = MediaItem.Builder()
-            .setMediaId(track.id)
-            .setUri(url)
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(track.title)
-                    .setArtist(track.artist)
-                    .build()
-            )
-            .build()
-        player.setMediaItem(mediaItem)
-        player.prepare()
-        player.play()
-    }
-
-    private fun startAudiusProgressLoop() {
-        progressJob?.cancel()
-        progressJob = scope.launch {
-            while (isActive) {
-                val p = audiusPlayer
-                if (p != null && _playbackState.value.currentTrack?.source == TrackSource.AUDIUS) {
-                    val pos = p.currentPosition.coerceAtLeast(0L)
-                    val playing = p.isPlaying
-                    _playbackState.update {
-                        it.copy(
-                            positionMs = pos,
-                            durationMs = p.duration.takeIf { d -> d > 0L } ?: it.durationMs,
-                            audioLevels = if (playing) sampleLevels(pos) else emptyList()
-                        )
-                    }
-                }
-                delay(250L)
-            }
-        }
+        youtubeBridge.loadVideo(track.externalId)
     }
 
     private fun persistQueue(tracks: List<Track>) {
