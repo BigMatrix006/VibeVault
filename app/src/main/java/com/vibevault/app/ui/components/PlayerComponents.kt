@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -114,6 +115,7 @@ import com.vibevault.app.core.model.RepeatMode
 import com.vibevault.app.core.model.Track
 import com.vibevault.app.core.model.TrackSource
 import com.vibevault.app.core.playback.YouTubePlayerBridge
+import com.vibevault.app.ui.theme.VibeBrushes
 import com.vibevault.app.ui.theme.VibeColors
 
 /**
@@ -1222,6 +1224,7 @@ private fun FullScreenVideoOverlay(
                         )
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                         .statusBarsPadding()
+                        .displayCutoutPadding()
                         .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1334,6 +1337,7 @@ private fun FullScreenVideoOverlay(
                         )
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                         .navigationBarsPadding()
+                        .displayCutoutPadding()
                         .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp)
                 ) {
                     val displayedPos = if (isDraggingSlider) {
@@ -1494,7 +1498,8 @@ private fun FullScreenVideoOverlay(
                         Surface(
                             onClick = onOpenQueue,
                             shape = RoundedCornerShape(20.dp),
-                            color = Color.White.copy(alpha = 0.16f)
+                            color = VibeColors.SmokedGlass.copy(alpha = 0.86f),
+                            modifier = Modifier.border(0.75.dp, VibeBrushes.brushedPlatinumBorder(0.42f), RoundedCornerShape(20.dp))
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),

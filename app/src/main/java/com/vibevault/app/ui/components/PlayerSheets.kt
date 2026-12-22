@@ -1,6 +1,7 @@
 package com.vibevault.app.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -46,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import com.vibevault.app.core.model.PlaylistSummary
 import com.vibevault.app.core.model.QueueState
 import com.vibevault.app.core.model.Track
+import com.vibevault.app.ui.theme.VibeBrushes
 import com.vibevault.app.ui.theme.VibeColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -58,7 +60,7 @@ fun QueueBottomSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = VibeColors.SurfaceLow,
+        containerColor = VibeColors.OnyxMid,
         contentColor = VibeColors.TextPrimary
     ) {
         Column(
@@ -73,7 +75,7 @@ fun QueueBottomSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, tint = VibeColors.Emerald)
-                Text("Up Next (${queueState.items.size})", style = MaterialTheme.typography.titleLarge)
+                Text("Up Next (${queueState.items.size})", style = MaterialTheme.typography.titleLarge.copy(brush = VibeBrushes.platinumTextBrush))
             }
 
             if (queueState.items.isEmpty()) {
@@ -120,7 +122,7 @@ fun AddToPlaylistSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = VibeColors.SurfaceLow,
+        containerColor = VibeColors.OnyxMid,
         contentColor = VibeColors.TextPrimary
     ) {
         Column(
@@ -130,7 +132,7 @@ fun AddToPlaylistSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text("Save to Playlist", style = MaterialTheme.typography.titleLarge)
+            Text("Save to Mood Vault", style = MaterialTheme.typography.titleLarge.copy(brush = VibeBrushes.motherOfPearlTextBrush))
             Text(
                 text = "${track.title} — ${track.artist}",
                 style = MaterialTheme.typography.bodyMedium,

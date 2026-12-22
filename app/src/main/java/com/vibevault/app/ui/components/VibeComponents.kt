@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.vibevault.app.core.model.Track
 import com.vibevault.app.core.model.TrackSource
+import com.vibevault.app.ui.theme.VibeBrushes
 import com.vibevault.app.ui.theme.VibeColors
 
 @Composable
@@ -174,18 +175,24 @@ fun TrackRowItem(
     modifier: Modifier = Modifier
 ) {
     val containerColor = if (isCurrent) {
-        VibeColors.Emerald.copy(alpha = 0.11f)
+        VibeColors.Emerald.copy(alpha = 0.14f)
     } else {
-        VibeColors.SurfaceCard.copy(alpha = 0.72f)
+        VibeColors.SmokedGlass.copy(alpha = 0.88f)
+    }
+    val borderColor = if (isCurrent) {
+        VibeColors.Emerald.copy(alpha = 0.45f)
+    } else {
+        VibeColors.PlatinumSlate.copy(alpha = 0.22f)
     }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .border(0.75.dp, borderColor, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick),
         color = containerColor,
-        shape = RoundedCornerShape(12.dp)
+        shape = RoundedCornerShape(14.dp)
     ) {
         Row(
             modifier = Modifier
@@ -221,8 +228,9 @@ fun TrackRowItem(
             ) {
                 Text(
                     text = track.title,
-                    color = if (isCurrent) VibeColors.EmeraldGlow else VibeColors.TextPrimary,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        brush = if (isCurrent) VibeBrushes.emeraldPlatinumTextBrush else VibeBrushes.platinumTextBrush
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -282,8 +290,13 @@ fun TrackSquareCard(
     Column(
         modifier = modifier
             .width(146.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(VibeColors.SurfaceCard)
+            .clip(RoundedCornerShape(16.dp))
+            .background(VibeColors.SmokedGlass)
+            .border(
+                width = 0.75.dp,
+                brush = if (isCurrent) VibeBrushes.motherOfPearlInlay(0.42f) else VibeBrushes.brushedPlatinumBorder(0.28f),
+                shape = RoundedCornerShape(16.dp)
+            )
             .clickable(onClick = onClick)
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -329,8 +342,9 @@ fun TrackSquareCard(
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = track.title,
-                color = if (isCurrent) VibeColors.EmeraldGlow else VibeColors.TextPrimary,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    brush = if (isCurrent) VibeBrushes.emeraldPlatinumTextBrush else VibeBrushes.platinumTextBrush
+                ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
