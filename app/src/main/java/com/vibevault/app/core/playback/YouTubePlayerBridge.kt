@@ -15,7 +15,8 @@ class YouTubePlayerBridge(
     private val onStateChanged: (isPlaying: Boolean, isBuffering: Boolean) -> Unit,
     private val onProgressChanged: (positionMs: Long, durationMs: Long) -> Unit,
     private val onTrackEnded: () -> Unit,
-    private val onError: (String) -> Unit
+    private val onError: (String) -> Unit,
+    private val onErrorWithCode: ((PlayerConstants.PlayerError, String) -> Unit)? = null
 ) {
     private var player: YouTubePlayer? = null
     private var pendingVideoId: String? = null
@@ -76,6 +77,7 @@ class YouTubePlayerBridge(
                 else -> "YouTube playback error: ${error.name}"
             }
             onError(friendly)
+            onErrorWithCode?.invoke(error, friendly)
         }
     }
 
@@ -114,6 +116,15 @@ class YouTubePlayerBridge(
         // Preserve currentVideoId as pending so a re-attached visible surface resumes cleanly
         if (pendingVideoId == null && currentVideoId != null) {
             pendingVideoId = currentVideoId
+        }
+    }
+
+    companion object {
+        fun isTransientError(error: PlayerConstants.PlayerError): Boolean = when (error) {
+            PlayerConstants.PlayerError.HTML_5_PLAYER,
+            PlayerConstants.PlayerError.REQUEST_MISSING_HTTP_REFERER,
+            PlayerConstants.PlayerError.UNKNOWN -> true
+            else -> false
         }
     }
 }

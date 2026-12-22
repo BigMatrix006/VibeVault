@@ -68,12 +68,9 @@ class OnlineMusicRepository(
                 dao.upsertTrack(t.toEntity())
             }
         }
-        dao.clearQueue()
-        if (tracks.isNotEmpty()) {
-            dao.insertQueueItems(
-                tracks.mapIndexed { idx, t -> QueueItemEntity(position = idx, trackId = t.id) }
-            )
-        }
+        dao.replaceQueue(
+            tracks.mapIndexed { idx, t -> QueueItemEntity(position = idx, trackId = t.id) }
+        )
     }
 
     suspend fun searchSavedTracksFts(ftsQuery: String, limit: Int = 40): List<Track> =
@@ -112,7 +109,7 @@ class OnlineMusicRepository(
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return Result.success(emptyList())
 
-        // Allow pasting any YouTube URL directly to play immediately via official IFrame Player
+        // Allow pasting any YouTube URL directly to play immediately with zero network latency
         YouTubeDataApiClient.directTrackFromUrl(trimmed)?.let { directTrack ->
             return Result.success(listOf(directTrack))
         }
@@ -176,6 +173,49 @@ class OnlineMusicRepository(
     suspend fun removeTrackFromPlaylist(playlistId: Long, trackId: String) {
         dao.removeTrackFromPlaylist(playlistId, trackId)
         dao.touchPlaylist(playlistId)
+    }
+
+
+    /**
+     * Optional non-blocking enrichment for a pasted YouTube URL when an API key is configured.
+     */
+    suspend fun enrichDirectUrlTrack(url: String): Track? {
+        val direct = YouTubeDataApiClient.directTrackFromUrl(url) ?: return null
+        if (!youtubeClient.hasConfiguredApiKey()) return direct
+        return youtubeClient.getVideoMetadataBatch(listOf(direct.externalId))
+            .getOrNull()?.get(direct.externalId) ?: direct
+    }
+
+    /**
+     * Pre-warms upcoming queue tracks: warms thumbnail URLs into the shared HTTP cache and
+     * batch-enriches any tracks missing duration or real metadata. Never throws.
+     */
+    suspend fun preWarmTracks(tracks: List<Track>): List<Track> {
+        if (tracks.isEmpty()) return emptyList()
+        val urls = tracks.mapNotNull { it.artworkUrl }
+        runCatching { youtubeClient.preWarmThumbnailUrls(urls) }
+        val needsMetadata = tracks.filter { it.durationMs <= 0L || it.title.startsWith("YouTube Video (") }
+        if (needsMetadata.isEmpty() || !youtubeClient.hasConfiguredApiKey()) return tracks
+        val enrichedMap = youtubeClient.getVideoMetadataBatch(needsMetadata.map { it.externalId })
+            .getOrDefault(emptyMap())
+        if (enrichedMap.isEmpty()) return tracks
+        return tracks.map { track ->
+            val rich = enrichedMap[track.externalId]
+            if (rich != null) {
+                val merged = track.copy(
+                    title = rich.title,
+                    artist = rich.artist,
+                    durationMs = if (rich.durationMs > 0L) rich.durationMs else track.durationMs,
+                    artworkUrl = rich.artworkUrl ?: track.artworkUrl
+                )
+                if (dao.getTrackById(merged.id) != null) {
+                    runCatching { dao.upsertTrack(merged.toEntity()) }
+                }
+                merged
+            } else {
+                track
+            }
+        }
     }
 
     companion object {

@@ -3,6 +3,7 @@ package com.vibevault.app.core.network
 import com.vibevault.app.BuildConfig
 import com.vibevault.app.core.model.Track
 import com.vibevault.app.core.model.TrackSource
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -21,18 +22,20 @@ import okhttp3.Request
 class YouTubeDataApiClient(
     private val httpClient: OkHttpClient,
     private val json: Json = Json { ignoreUnknownKeys = true },
-    private val apiKeyProvider: () -> String = { BuildConfig.YOUTUBE_API_KEY }
+    private val apiKeyProvider: () -> String = { BuildConfig.YOUTUBE_API_KEY },
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     // Coalesce concurrent identical requests so rapid taps / parallel mounts share one HTTP call.
     private val trendingCoalescer = InFlightRequestCoalescer<String, Result<List<Track>>>()
     private val searchCoalescer = InFlightRequestCoalescer<String, Result<List<Track>>>()
+    private val metadataCoalescer = InFlightRequestCoalescer<String, Result<Map<String, Track>>>()
 
     fun hasConfiguredApiKey(): Boolean = apiKeyProvider().trim().isNotEmpty()
 
     suspend fun getTrendingMusicVideos(
         maxResults: Int = 20,
         regionCode: String = "US"
-    ): Result<List<Track>> = withContext(Dispatchers.IO) {
+    ): Result<List<Track>> = withContext(ioDispatcher) {
         val apiKey = apiKeyProvider().trim()
         if (apiKey.isEmpty()) {
             return@withContext Result.failure(
@@ -47,7 +50,7 @@ class YouTubeDataApiClient(
     private fun fetchTrendingMusicVideos(maxResults: Int, regionCode: String, apiKey: String): Result<List<Track>> =
         runCatching {
             val url = "https://www.googleapis.com/youtube/v3/videos".toHttpUrl().newBuilder()
-                .addQueryParameter("part", "snippet,contentDetails")
+                .addQueryParameter("part", "snippet,contentDetails,status")
                 .addQueryParameter("chart", "mostPopular")
                 .addQueryParameter("videoCategoryId", "10") // Music
                 .addQueryParameter("regionCode", regionCode)
@@ -65,6 +68,8 @@ class YouTubeDataApiClient(
             items.mapNotNull { el ->
                 val obj = el.jsonObject
                 val videoId = obj["id"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                val embeddable = obj["status"]?.jsonObject?.get("embeddable")?.jsonPrimitive?.content
+                if (embeddable == "false") return@mapNotNull null
                 val snippet = obj["snippet"]?.jsonObject ?: return@mapNotNull null
                 val title = snippet["title"]?.jsonPrimitive?.content ?: return@mapNotNull null
                 val channel = snippet["channelTitle"]?.jsonPrimitive?.content ?: "YouTube"
@@ -90,7 +95,7 @@ class YouTubeDataApiClient(
     suspend fun searchMusicVideos(
         query: String,
         maxResults: Int = 20
-    ): Result<List<Track>> = withContext(Dispatchers.IO) {
+    ): Result<List<Track>> = withContext(ioDispatcher) {
         val apiKey = apiKeyProvider().trim()
         if (apiKey.isEmpty()) {
             return@withContext Result.failure(
@@ -171,6 +176,75 @@ class YouTubeDataApiClient(
         }.getOrDefault(emptyMap())
     }
 
+
+    /**
+     * Batch-fetches lean snippet, duration, and embeddable metadata for up to 25 YouTube video IDs.
+     * Used to enrich pasted YouTube URLs and pre-warm upcoming queue tracks.
+     */
+    suspend fun getVideoMetadataBatch(videoIds: List<String>): Result<Map<String, Track>> =
+        withContext(ioDispatcher) {
+            val cleanIds = videoIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(25)
+            if (cleanIds.isEmpty()) return@withContext Result.success(emptyMap())
+            val apiKey = apiKeyProvider().trim()
+            if (apiKey.isEmpty()) return@withContext Result.success(emptyMap())
+            metadataCoalescer.run("meta|" + cleanIds.joinToString(",")) {
+                runCatching {
+                    val url = "https://www.googleapis.com/youtube/v3/videos".toHttpUrl().newBuilder()
+                        .addQueryParameter("part", "snippet,contentDetails,status")
+                        .addQueryParameter("id", cleanIds.joinToString(","))
+                        .addQueryParameter("fields", VIDEOS_TRENDING_FIELDS)
+                        .addQueryParameter("key", apiKey)
+                        .build()
+                    val body = httpClient.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+                        if (!resp.isSuccessful) error("YouTube Data API error: HTTP ${resp.code}")
+                        resp.body?.string().orEmpty()
+                    }
+                    val items = json.parseToJsonElement(body).jsonObject["items"]?.jsonArray.orEmpty()
+                    items.mapNotNull { el ->
+                        val obj = el.jsonObject
+                        val videoId = obj["id"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                        val embeddable = obj["status"]?.jsonObject?.get("embeddable")?.jsonPrimitive?.content
+                        if (embeddable == "false") return@mapNotNull null
+                        val snippet = obj["snippet"]?.jsonObject ?: return@mapNotNull null
+                        val title = snippet["title"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                        val channel = snippet["channelTitle"]?.jsonPrimitive?.content ?: "YouTube"
+                        val thumbs = snippet["thumbnails"]?.jsonObject
+                        val artwork = thumbs?.get("high")?.jsonObject?.get("url")?.jsonPrimitive?.content
+                            ?: thumbs?.get("medium")?.jsonObject?.get("url")?.jsonPrimitive?.content
+                            ?: thumbs?.get("default")?.jsonObject?.get("url")?.jsonPrimitive?.content
+                        val iso = obj["contentDetails"]?.jsonObject?.get("duration")?.jsonPrimitive?.content.orEmpty()
+                        videoId to Track(
+                            id = Track.canonicalId(TrackSource.YOUTUBE, videoId),
+                            source = TrackSource.YOUTUBE,
+                            externalId = videoId,
+                            title = htmlUnescape(title),
+                            artist = htmlUnescape(channel),
+                            durationMs = parseIso8601DurationMs(iso),
+                            artworkUrl = artwork,
+                            hasVideo = true
+                        )
+                    }.toMap()
+                }
+            }
+        }
+
+    /**
+     * Warms upcoming track thumbnail URLs into the shared OkHttp disk cache so artwork appears
+     * instantaneously when advancing to the next queue track. Never throws.
+     */
+    suspend fun preWarmThumbnailUrls(urls: List<String>) = withContext(ioDispatcher) {
+        urls.mapNotNull { it.trim().takeIf { u -> u.startsWith("https://") } }
+            .distinct()
+            .take(4)
+            .forEach { url ->
+                runCatching {
+                    httpClient.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->
+                        resp.body?.bytes()
+                    }
+                }
+            }
+    }
+
     companion object {
         /**
          * Google partial-response projections: request ONLY the JSON keys this client parses,
@@ -179,7 +253,7 @@ class YouTubeDataApiClient(
         const val SEARCH_FIELDS =
             "items(id/videoId,snippet(title,channelTitle,thumbnails(high/url,medium/url,default/url)))"
         const val VIDEOS_TRENDING_FIELDS =
-            "items(id,snippet(title,channelTitle,thumbnails(high/url,medium/url,default/url)),contentDetails/duration)"
+            "items(id,snippet(title,channelTitle,thumbnails(high/url,medium/url,default/url)),contentDetails/duration,status/embeddable)"
         const val VIDEOS_DURATION_FIELDS = "items(id,contentDetails/duration)"
 
         private val ISO_DURATION_REGEX = Regex("""^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$""")

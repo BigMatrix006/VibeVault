@@ -1,11 +1,13 @@
 package com.vibevault.app.core.playback
 
+import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants
 import com.vibevault.app.core.data.OnlineMusicRepository
 import com.vibevault.app.core.model.PlaybackMode
 import com.vibevault.app.core.model.PlaybackState
 import com.vibevault.app.core.model.QueueState
 import com.vibevault.app.core.model.RepeatMode
 import com.vibevault.app.core.model.Track
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,13 +24,30 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
+ * Lightweight runtime telemetry for playback reliability, retry recovery, and pre-warming.
+ */
+data class PlaybackTelemetry(
+    val totalLoads: Int = 0,
+    val totalErrors: Int = 0,
+    val autoRetriesAttempted: Int = 0,
+    val autoRetriesSucceeded: Int = 0,
+    val lastErrorCode: String? = null,
+    val lastBufferingDurationMs: Long? = null,
+    val preWarmedTrackIds: Set<String> = emptySet()
+)
+
+/**
  * Pure YouTube PlaybackController backed by the official visible YouTube IFrame Player API.
- * Includes real shuffle navigation, live liked-state sync with Room, persistent queue
- * save/restore, queue mutations, and playback-synced visualizer levels.
+ * Includes real shuffle navigation, live liked-state sync with Room, persistent atomic queue
+ * save/restore, next-track metadata/thumbnail pre-warming, transient error auto-retry with
+ * telemetry, and playback-synced visualizer levels.
  */
 class PlaybackController(
     private val repository: OnlineMusicRepository,
-    private val bufferingTimeoutMs: Long = DEFAULT_BUFFERING_TIMEOUT_MS
+    private val bufferingTimeoutMs: Long = DEFAULT_BUFFERING_TIMEOUT_MS,
+    private val autoRetryDelayMs: Long = DEFAULT_AUTO_RETRY_DELAY_MS,
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -38,8 +57,17 @@ class PlaybackController(
     private val _queueState = MutableStateFlow(QueueState())
     val queueState: StateFlow<QueueState> = _queueState.asStateFlow()
 
+    private val _telemetry = MutableStateFlow(PlaybackTelemetry())
+    val telemetry: StateFlow<PlaybackTelemetry> = _telemetry.asStateFlow()
+
     private val visitedShuffleIndices = mutableSetOf<Int>()
     private var bufferingTimeoutJob: Job? = null
+    private var autoRetryJob: Job? = null
+    private var preWarmJob: Job? = null
+    private var currentLoadStartedAtMs: Long? = null
+    private var currentTrackAutoRetried: Boolean = false
+    private var awaitingAutoRetrySuccess: Boolean = false
+
     @Volatile
     private var likedIdsCache: Set<String> = emptySet()
 
@@ -72,6 +100,23 @@ class PlaybackController(
                 bufferingTimeoutJob?.cancel()
                 bufferingTimeoutJob = null
             }
+            if (isPlaying) {
+                autoRetryJob?.cancel()
+                autoRetryJob = null
+                val startedAt = currentLoadStartedAtMs
+                val bufferMs = if (startedAt != null) (clock() - startedAt).coerceAtLeast(0L) else null
+                currentLoadStartedAtMs = null
+                val retrySucceeded = awaitingAutoRetrySuccess
+                awaitingAutoRetrySuccess = false
+                if (bufferMs != null || retrySucceeded) {
+                    _telemetry.update { t ->
+                        t.copy(
+                            lastBufferingDurationMs = bufferMs ?: t.lastBufferingDurationMs,
+                            autoRetriesSucceeded = if (retrySucceeded) t.autoRetriesSucceeded + 1 else t.autoRetriesSucceeded
+                        )
+                    }
+                }
+            }
             _playbackState.update {
                 it.copy(
                     isPlaying = isPlaying,
@@ -93,13 +138,32 @@ class PlaybackController(
         onTrackEnded = {
             bufferingTimeoutJob?.cancel()
             bufferingTimeoutJob = null
+            autoRetryJob?.cancel()
+            autoRetryJob = null
             handleTrackEnded()
         },
         onError = { msg ->
             bufferingTimeoutJob?.cancel()
             bufferingTimeoutJob = null
+            currentLoadStartedAtMs = null
             _playbackState.update {
                 it.copy(isPlaying = false, isBuffering = false, audioLevels = emptyList(), errorMessage = msg)
+            }
+        },
+        onErrorWithCode = { errorCode, _ ->
+            _telemetry.update { t ->
+                t.copy(
+                    totalErrors = t.totalErrors + 1,
+                    lastErrorCode = errorCode.name
+                )
+            }
+            val current = _playbackState.value.currentTrack
+            if (current != null &&
+                YouTubePlayerBridge.isTransientError(errorCode) &&
+                !currentTrackAutoRetried &&
+                autoRetryDelayMs > 0L
+            ) {
+                scheduleTransientAutoRetry(current)
             }
         }
     )
@@ -131,6 +195,7 @@ class PlaybackController(
         val nextIndex = if (q.currentIndex < 0) 0 else q.currentIndex
         _queueState.value = QueueState(items = updated, currentIndex = nextIndex)
         persistQueue(updated)
+        preWarmUpcomingTracks()
     }
 
     fun removeFromQueue(index: Int) {
@@ -164,9 +229,12 @@ class PlaybackController(
         }
         _queueState.value = QueueState(items = updated, currentIndex = newCurrent)
         persistQueue(updated)
+        preWarmUpcomingTracks()
     }
 
     fun togglePlayPause() {
+        autoRetryJob?.cancel()
+        autoRetryJob = null
         val state = _playbackState.value
         if (state.currentTrack == null) {
             if (_queueState.value.currentTrack != null) {
@@ -178,6 +246,7 @@ class PlaybackController(
             state.errorMessage != null -> retryCurrentTrack()
             state.isPlaying -> youtubeBridge.pause()
             state.isBuffering || !youtubeBridge.isReady -> {
+                currentLoadStartedAtMs = clock()
                 youtubeBridge.loadVideo(state.currentTrack.externalId)
                 scheduleBufferingWatchdog(state.currentTrack.id)
             }
@@ -186,6 +255,8 @@ class PlaybackController(
     }
 
     fun retryCurrentTrack() {
+        autoRetryJob?.cancel()
+        autoRetryJob = null
         if (_queueState.value.currentTrack != null) {
             startTrackAtCurrentIndex()
         }
@@ -256,6 +327,7 @@ class PlaybackController(
             }
             it.copy(repeatMode = next)
         }
+        preWarmUpcomingTracks()
     }
 
     private fun handleTrackEnded() {
@@ -265,10 +337,21 @@ class PlaybackController(
         }
     }
 
-    private fun startTrackAtCurrentIndex() {
+    private fun startTrackAtCurrentIndex(isAutoRetry: Boolean = false) {
+        autoRetryJob?.cancel()
+        autoRetryJob = null
         val rawTrack = _queueState.value.currentTrack ?: return
         val track = rawTrack.copy(isLiked = rawTrack.id in likedIdsCache || rawTrack.isLiked)
-        scope.launch { repository.recordPlay(track) }
+        if (!isAutoRetry) {
+            currentTrackAutoRetried = false
+            awaitingAutoRetrySuccess = false
+            scope.launch { repository.recordPlay(track) }
+        } else {
+            awaitingAutoRetrySuccess = true
+        }
+
+        currentLoadStartedAtMs = clock()
+        _telemetry.update { it.copy(totalLoads = it.totalLoads + 1) }
 
         _playbackState.update {
             it.copy(
@@ -285,6 +368,66 @@ class PlaybackController(
         }
         youtubeBridge.loadVideo(track.externalId)
         scheduleBufferingWatchdog(track.id)
+        if (!isAutoRetry) {
+            preWarmUpcomingTracks()
+        }
+    }
+
+    private fun scheduleTransientAutoRetry(track: Track) {
+        autoRetryJob?.cancel()
+        autoRetryJob = scope.launch {
+            delay(autoRetryDelayMs)
+            val state = _playbackState.value
+            if (state.currentTrack?.id == track.id && state.errorMessage != null && !state.isPlaying) {
+                currentTrackAutoRetried = true
+                _telemetry.update { it.copy(autoRetriesAttempted = it.autoRetriesAttempted + 1) }
+                startTrackAtCurrentIndex(isAutoRetry = true)
+            }
+        }
+    }
+
+    private fun preWarmUpcomingTracks() {
+        val q = _queueState.value
+        if (q.items.size <= 1 || q.currentIndex !in q.items.indices) return
+        val repeatAll = _playbackState.value.repeatMode == RepeatMode.ALL
+        val upcomingIndices = buildList {
+            for (offset in 1..PREWARM_LOOKAHEAD) {
+                val candidate = q.currentIndex + offset
+                val resolved = when {
+                    candidate < q.items.size -> candidate
+                    repeatAll -> candidate % q.items.size
+                    else -> -1
+                }
+                if (resolved in q.items.indices && resolved != q.currentIndex && resolved !in this) {
+                    add(resolved)
+                }
+            }
+        }
+        if (upcomingIndices.isEmpty()) return
+        val upcomingTracks = upcomingIndices.map { q.items[it] }
+
+        preWarmJob?.cancel()
+        preWarmJob = scope.launch(ioDispatcher) {
+            val enriched = runCatching { repository.preWarmTracks(upcomingTracks) }.getOrNull() ?: return@launch
+            val byId = enriched.associateBy { it.id }
+            _queueState.update { currentQ ->
+                var changed = false
+                val updatedItems = currentQ.items.map { item ->
+                    val rich = byId[item.id]
+                    if (rich != null && rich != item) {
+                        changed = true
+                        rich.copy(isLiked = item.id in likedIdsCache || item.isLiked)
+                    } else {
+                        item
+                    }
+                }
+                if (changed) currentQ.copy(items = updatedItems) else currentQ
+            }
+            _telemetry.update { t ->
+                val merged = (t.preWarmedTrackIds + upcomingTracks.map { it.id }).take(MAX_TELEMETRY_PREWARM_IDS).toSet()
+                t.copy(preWarmedTrackIds = merged)
+            }
+        }
     }
 
     private fun scheduleBufferingWatchdog(trackId: String) {
@@ -319,5 +462,8 @@ class PlaybackController(
 
     companion object {
         const val DEFAULT_BUFFERING_TIMEOUT_MS = 12_000L
+        const val DEFAULT_AUTO_RETRY_DELAY_MS = 1_200L
+        const val PREWARM_LOOKAHEAD = 2
+        private const val MAX_TELEMETRY_PREWARM_IDS = 50
     }
 }

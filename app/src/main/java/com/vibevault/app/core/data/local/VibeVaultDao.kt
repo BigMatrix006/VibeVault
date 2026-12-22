@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 data class PlaylistWithCountRow(
@@ -107,6 +108,14 @@ interface VibeVaultDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertQueueItems(items: List<QueueItemEntity>)
+
+    @Transaction
+    suspend fun replaceQueue(items: List<QueueItemEntity>) {
+        clearQueue()
+        if (items.isNotEmpty()) {
+            insertQueueItems(items)
+        }
+    }
 
     @Query(
         """
