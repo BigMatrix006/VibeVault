@@ -1,9 +1,36 @@
 package com.vibevault.app.ui.components
 
 import android.content.Intent
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.vibevault.app.core.playback.PlayerDisplayMode
 import android.net.Uri
 import android.view.ViewGroup
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.runtime.mutableIntStateOf
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.input.pointer.pointerInput
@@ -30,6 +57,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Pause
@@ -54,7 +84,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.movableContentOf
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,20 +113,26 @@ import com.vibevault.app.core.playback.YouTubePlayerBridge
 import com.vibevault.app.ui.theme.VibeColors
 
 /**
- * Dual-engine persistent player host:
- * - For TrackSource.YOUTUBE: mounts ONE persistent YouTubePlayerView via movableContentOf so
- *   expanding/collapsing between the compliant >=200x200dp docked PiP Mini-Player and Full-Screen
- *   Now Playing never reloads or interrupts video playback.
+ * Persistent player host:
+ * - Mounts exactly ONE YouTubePlayerView for the whole app lifetime of the current track.
+ * - The player lives in ONE stable container inside this root Box. Switching between MINI,
+ *   NOW_PLAYING and FULLSCREEN_VIDEO only animates that container's bounds (position, size and
+ *   corner radius) with animateDpAsState, so the AndroidView is never removed, moved between
+ *   parents, or recreated: playback continues seamlessly with zero reload or buffering.
+ * - The chrome for each mode is drawn UNDER the player container (with an empty placeholder where
+ *   the video sits), so app controls never cover the official YouTube player in MINI / NOW_PLAYING.
  */
 @Composable
 fun YouTubePlayerOverlay(
     playbackState: PlaybackState,
-    isExpanded: Boolean,
+    displayMode: PlayerDisplayMode,
     dynamicColor: Color,
     isLiked: Boolean,
     youtubeBridge: YouTubePlayerBridge,
     onExpand: () -> Unit,
     onCollapse: () -> Unit,
+    onEnterFullScreen: () -> Unit,
+    onExitFullScreen: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onRetry: () -> Unit = {},
     onSkipNext: () -> Unit,
@@ -112,8 +148,10 @@ fun YouTubePlayerOverlay(
     val track = playbackState.currentTrack ?: return
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val isExpanded = displayMode.isExpanded
+    val isFullScreenVideo = displayMode.isFullScreenVideo
 
-    // Single persistent YouTubePlayerView instance across PiP Mini-Player and Full-Screen Now Playing.
+    // Single persistent YouTubePlayerView instance across Mini-Player, Now Playing and Full-Screen Video.
     // Attach lifecycle observer BEFORE initialize() and use IFramePlayerOptions.Builder(context)
     // so android-youtube-player 13.1.0+ sends the required app-package origin/Referer (fixes Error 153).
     val ytPlayerView = remember(context, lifecycleOwner) {
@@ -141,36 +179,78 @@ fun YouTubePlayerOverlay(
         }
     }
 
-    val persistentYouTubeSlot = remember(ytPlayerView) {
-        movableContentOf { slotModifier: Modifier ->
-            AndroidView(
-                factory = { ytPlayerView },
-                modifier = slotModifier
+    // Landscape lock requested from the full-screen overlay; always released outside full-screen.
+    var landscapeRequested by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(isExpanded) {
+        if (!isExpanded) landscapeRequested = false
+    }
+    FullScreenVideoWindowEffect(
+        active = isFullScreenVideo,
+        landscape = isExpanded && landscapeRequested
+    )
+
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val systemBars = WindowInsets.systemBars
+    // While full-screen hides the system bars, keep the inset sizes the bars had when visible so the
+    // mini / Now Playing geometry stays stable and the exit animation lands exactly on target.
+    val barsVisible = systemBars.getTop(density) > 0 || systemBars.getBottom(density) > 0
+    var stableInsets by remember {
+        mutableStateOf(
+            StableBarInsets(
+                top = systemBars.getTop(density),
+                bottom = systemBars.getBottom(density),
+                left = systemBars.getLeft(density, layoutDirection),
+                right = systemBars.getRight(density, layoutDirection)
             )
+        )
+    }
+    SideEffect {
+        if (barsVisible || !isFullScreenVideo) {
+            val next = StableBarInsets(
+                top = systemBars.getTop(density),
+                bottom = systemBars.getBottom(density),
+                left = systemBars.getLeft(density, layoutDirection),
+                right = systemBars.getRight(density, layoutDirection)
+            )
+            if (next != stableInsets) stableInsets = next
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        // Mutually exclusive slots guarantee persistentYouTubeSlot is NEVER mounted twice
-        // simultaneously (preventing WebView detach/black-screen races during expand/collapse).
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val rootWidth = maxWidth
+        val rootHeight = maxHeight
+        val bounds = playerContainerBounds(
+            mode = displayMode,
+            rootWidth = rootWidth,
+            rootHeight = rootHeight,
+            insets = stableInsets
+        )
+
+        val animSpec = tween<Dp>(durationMillis = 380, easing = FastOutSlowInEasing)
+        val containerX by animateDpAsState(bounds.x, animSpec, label = "playerContainerX")
+        val containerY by animateDpAsState(bounds.y, animSpec, label = "playerContainerY")
+        val containerWidth by animateDpAsState(bounds.width, animSpec, label = "playerContainerWidth")
+        val containerHeight by animateDpAsState(bounds.height, animSpec, label = "playerContainerHeight")
+        val containerCorner by animateDpAsState(bounds.corner, animSpec, label = "playerContainerCorner")
+
+        // Chrome layer (drawn beneath the persistent player container).
+        // Mutually exclusive branches; none of them hosts the YouTubePlayerView.
         if (isExpanded) {
-            FullScreenNowPlaying(
-                track = track,
-                playbackState = playbackState,
-                dynamicColor = dynamicColor,
-                isLiked = isLiked,
-                onCollapse = onCollapse,
-                onTogglePlayPause = onTogglePlayPause,
-                onRetry = onRetry,
-                onSkipNext = onSkipNext,
-                onSkipPrevious = onSkipPrevious,
-                onSeekTo = onSeekTo,
-                onToggleShuffle = onToggleShuffle,
-                onCycleRepeat = onCycleRepeat,
-                onToggleLike = onToggleLike,
-                onOpenQueue = onOpenQueue,
-                onAddToPlaylist = { onAddToPlaylist(track) },
-                youtubeSlot = { persistentYouTubeSlot(it) }
+            // NOW_PLAYING and FULLSCREEN_VIDEO: pure black edge-to-edge canvas; the music video is the
+            // dominant, full-screen element and the controls are layered above it (see overlay below).
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                event.changes.forEach { it.consume() }
+                            }
+                        }
+                    }
             )
         } else {
             Box(
@@ -186,11 +266,147 @@ fun YouTubePlayerOverlay(
                     onExpand = onExpand,
                     onTogglePlayPause = onTogglePlayPause,
                     onSkipNext = onSkipNext,
-                    youtubeSlot = { persistentYouTubeSlot(it) }
+                    youtubeSlot = null
                 )
             }
         }
+
+        // The ONE stable player container. Always composed, never re-parented.
+        Box(
+            modifier = Modifier
+                .offset(x = containerX, y = containerY)
+                .size(width = containerWidth, height = containerHeight)
+                .clip(RoundedCornerShape(containerCorner))
+                .background(Color.Black)
+        ) {
+            AndroidView(
+                factory = { ytPlayerView },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        if (isExpanded) {
+            FullScreenVideoOverlay(
+                track = track,
+                playbackState = playbackState,
+                isLiked = isLiked,
+                immersive = isFullScreenVideo,
+                landscapeRequested = landscapeRequested,
+                onMinimizeToMini = onCollapse,
+                onEnterFullScreen = onEnterFullScreen,
+                onToggleShuffle = onToggleShuffle,
+                onCycleRepeat = onCycleRepeat,
+                shuffleEnabled = playbackState.shuffleEnabled,
+                repeatMode = playbackState.repeatMode,
+                onExitFullScreen = onExitFullScreen,
+                onToggleLandscape = { landscapeRequested = !landscapeRequested },
+                onTogglePlayPause = onTogglePlayPause,
+                onRetry = onRetry,
+                onSkipNext = onSkipNext,
+                onSkipPrevious = onSkipPrevious,
+                onSeekTo = onSeekTo,
+                onToggleLike = onToggleLike,
+                onOpenQueue = onOpenQueue,
+                onSaveToVault = { onAddToPlaylist(track) }
+            )
+        }
     }
+}
+
+/** System bar sizes (px) captured while the bars are visible. */
+private data class StableBarInsets(val top: Int, val bottom: Int, val left: Int, val right: Int)
+
+/** Target bounds of the persistent player container, in dp relative to the overlay root. */
+internal data class PlayerContainerBounds(
+    val x: Dp,
+    val y: Dp,
+    val width: Dp,
+    val height: Dp,
+    val corner: Dp
+)
+
+@Composable
+private fun playerContainerBounds(
+    mode: PlayerDisplayMode,
+    rootWidth: Dp,
+    rootHeight: Dp,
+    insets: StableBarInsets
+): PlayerContainerBounds {
+    val density = LocalDensity.current
+    val topInset = with(density) { insets.top.toDp() }
+    val bottomInset = with(density) { insets.bottom.toDp() }
+    val leftInset = with(density) { insets.left.toDp() }
+    val rightInset = with(density) { insets.right.toDp() }
+    return when (mode) {
+        PlayerDisplayMode.FULLSCREEN_VIDEO -> PlayerContainerBounds(
+            x = 0.dp,
+            y = 0.dp,
+            width = rootWidth,
+            height = rootHeight,
+            corner = 0.dp
+        )
+        PlayerDisplayMode.MINI -> PlayerContainerBounds(
+            // Dock: 10dp outer margin + 8dp inner padding; video slot 204x200dp.
+            x = leftInset + 18.dp,
+            y = rootHeight - bottomInset - 86.dp - 8.dp - 200.dp,
+            width = 204.dp,
+            height = 200.dp,
+            corner = 12.dp
+        )
+        PlayerDisplayMode.NOW_PLAYING -> PlayerContainerBounds(
+            // The full Now Playing view is edge-to-edge too: the video fills the whole player screen.
+            x = 0.dp,
+            y = 0.dp,
+            width = rootWidth,
+            height = rootHeight,
+            corner = 0.dp
+        )
+    }
+}
+
+
+/**
+ * Immersive system bars + orientation for full-screen video. Hides status/navigation bars with
+ * transient-bars-by-swipe while active and ALWAYS restores the bars and
+ * SCREEN_ORIENTATION_UNSPECIFIED when leaving full-screen or leaving composition.
+ */
+@Composable
+private fun FullScreenVideoWindowEffect(active: Boolean, landscape: Boolean) {
+    val context = LocalContext.current
+    val activity = remember(context) { context.findHostActivity() }
+    // Immersive system bars only while in FULLSCREEN_VIDEO; restored on exit or dispose.
+    DisposableEffect(activity, active) {
+        val window = activity?.window
+        if (activity != null && window != null && active) {
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            if (activity != null && window != null && active) {
+                WindowCompat.getInsetsController(window, window.decorView)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+    // Rotate toggle works in both expanded views; leaving them ALWAYS restores UNSPECIFIED.
+    DisposableEffect(activity, landscape) {
+        if (activity != null && landscape) {
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+        onDispose {
+            if (activity != null && landscape) {
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+    }
+}
+
+private tailrec fun Context.findHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findHostActivity()
+    else -> null
 }
 
 /**
@@ -205,7 +421,7 @@ private fun CompliantYouTubeMiniPlayer(
     onExpand: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
-    youtubeSlot: @Composable (Modifier) -> Unit
+    youtubeSlot: (@Composable (Modifier) -> Unit)?
 ) {
     Surface(
         modifier = Modifier
@@ -238,7 +454,8 @@ private fun CompliantYouTubeMiniPlayer(
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color.Black)
             ) {
-                youtubeSlot(Modifier.fillMaxSize())
+                // Placeholder: the persistent player container is drawn on top at these exact bounds.
+                youtubeSlot?.invoke(Modifier.fillMaxSize())
             }
 
             Column(
@@ -328,6 +545,7 @@ private fun FullScreenNowPlaying(
     dynamicColor: Color,
     isLiked: Boolean,
     onCollapse: () -> Unit,
+    onEnterFullScreen: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onRetry: () -> Unit,
     onSkipNext: () -> Unit,
@@ -418,8 +636,9 @@ private fun FullScreenNowPlaying(
                 }
             }
 
-            // Stage: Compliant 16:9 YouTube Video Viewport OR Dynamic Album Art
-            if (youtubeSlot != null) {
+            // Stage: Compliant 16:9 YouTube Video Viewport (placeholder beneath the persistent
+            // player container, which is drawn on top at these exact bounds).
+            if (track.source == TrackSource.YOUTUBE) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -430,7 +649,37 @@ private fun FullScreenNowPlaying(
                         .border(1.dp, dynamicColor.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
                         .background(Color.Black)
                 ) {
-                    youtubeSlot(Modifier.fillMaxSize())
+                    youtubeSlot?.invoke(Modifier.fillMaxSize())
+                }
+                // Full-Screen expand control sits directly beneath the video card (never over the player).
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        onClick = onEnterFullScreen,
+                        shape = RoundedCornerShape(20.dp),
+                        color = VibeColors.SurfaceElevated.copy(alpha = 0.85f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Fullscreen,
+                                contentDescription = "Full-screen video",
+                                tint = VibeColors.EmeraldGlow,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Full Screen",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = VibeColors.TextPrimary
+                            )
+                        }
+                    }
                 }
                 playbackState.errorMessage?.let { err ->
                     PlaybackErrorRecoveryCard(
@@ -790,6 +1039,420 @@ private fun PlaybackErrorRecoveryCard(
                             style = MaterialTheme.typography.labelLarge,
                             color = VibeColors.TextPrimary
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private const val FULLSCREEN_CONTROLS_AUTO_HIDE_MS = 3500L
+
+/**
+ * Full-screen music video controls: a minimal translucent overlay with a top gradient
+ * (Exit Full-Screen / Minimize, title + artist, Rotate, Save to Vault) and a bottom gradient
+ * (seek bar with live time, Previous / Play-Pause / Next, Up Next). The center of the video stays
+ * clear. Controls auto-hide after ~3.5s of playback; tapping the dedicated toggle button in the top
+ * bar hides them, and the slim edge strips reveal them again, so the YouTube player itself keeps
+ * receiving its own touches (play/pause, YouTube controls, branding) untouched.
+ */
+@Composable
+private fun FullScreenVideoOverlay(
+    track: Track,
+    playbackState: PlaybackState,
+    isLiked: Boolean,
+    immersive: Boolean,
+    landscapeRequested: Boolean,
+    onMinimizeToMini: () -> Unit,
+    onEnterFullScreen: () -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    shuffleEnabled: Boolean,
+    repeatMode: RepeatMode,
+    onExitFullScreen: () -> Unit,
+    onToggleLandscape: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onRetry: () -> Unit,
+    onSkipNext: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onToggleLike: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onSaveToVault: () -> Unit
+) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    var controlsVisible by remember { mutableStateOf(true) }
+    var interactionTick by remember { mutableIntStateOf(0) }
+    var isDraggingSlider by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(0f) }
+    val hasError = playbackState.errorMessage != null
+
+    fun bumpInteraction() {
+        interactionTick++
+    }
+
+    // Leaving immersive mode always brings the controls back.
+    LaunchedEffect(immersive) {
+        controlsVisible = true
+        interactionTick++
+    }
+
+    // Immersive full-screen only: auto-hide after ~3.5s while playing; paused, scrubbing or error
+    // states keep controls visible. The Now Playing view keeps its controls visible.
+    LaunchedEffect(
+        immersive,
+        controlsVisible,
+        interactionTick,
+        playbackState.isPlaying,
+        isDraggingSlider,
+        hasError
+    ) {
+        if (immersive && controlsVisible && playbackState.isPlaying && !isDraggingSlider && !hasError) {
+            delay(FULLSCREEN_CONTROLS_AUTO_HIDE_MS)
+            controlsVisible = false
+        }
+    }
+
+    val durationMs = playbackState.durationMs.coerceAtLeast(1L)
+    val sliderValue = if (isDraggingSlider) {
+        dragFraction
+    } else {
+        (playbackState.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    }
+    val openInYouTube: () -> Unit = {
+        val ytIntent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("https://www.youtube.com/watch?v=" + track.externalId)
+        )
+        runCatching { context.startActivity(ytIntent) }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Slim edge reveal strips: only present while controls are hidden; they sit over the very
+        // top/bottom screen edges, away from the centered video picture and YouTube's own controls.
+        if (!controlsVisible) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { controlsVisible = true }
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { controlsVisible = true }
+            )
+        }
+
+        // Buffering indicator: a small spinner pinned to the top-center edge, never covering the picture.
+        if (playbackState.isBuffering && !hasError && !controlsVisible) {
+            CircularProgressIndicator(
+                color = Color.White,
+                strokeWidth = 2.dp,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .safeDrawingPadding()
+                    .padding(top = 6.dp)
+                    .size(20.dp)
+            )
+        }
+
+        // Buffering watchdog recovery (Retry / Skip / Open in YouTube) works in full-screen too.
+        playbackState.errorMessage?.let { err ->
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .safeDrawingPadding()
+                    .padding(horizontal = 24.dp)
+                    .widthIn(max = 460.dp)
+            ) {
+                PlaybackErrorRecoveryCard(
+                    errorMessage = err,
+                    onRetry = onRetry,
+                    onSkipNext = onSkipNext,
+                    onOpenInYouTube = openInYouTube
+                )
+            }
+        }
+
+        if (controlsVisible) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                // Top gradient bar
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent)
+                            )
+                        )
+                        .safeDrawingPadding()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (immersive) {
+                        IconButton(onClick = onExitFullScreen) {
+                            Icon(
+                                imageVector = Icons.Default.FullscreenExit,
+                                contentDescription = "Exit full screen",
+                                tint = Color.White,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    } else {
+                        IconButton(onClick = onMinimizeToMini) {
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = "Minimize",
+                                tint = Color.White,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 6.dp)
+                    ) {
+                        Text(
+                            text = track.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = track.artist,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.75f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (immersive) {
+                        IconButton(onClick = {
+                            bumpInteraction()
+                            controlsVisible = false
+                        }) {
+                            Icon(
+                                imageVector = Icons.Default.VisibilityOff,
+                                contentDescription = "Hide controls",
+                                tint = Color.White
+                            )
+                        }
+                    } else {
+                        IconButton(onClick = onEnterFullScreen) {
+                            Icon(
+                                imageVector = Icons.Default.Fullscreen,
+                                contentDescription = "Full-screen video",
+                                tint = Color.White
+                            )
+                        }
+                    }
+                    IconButton(onClick = {
+                        bumpInteraction()
+                        onToggleLandscape()
+                    }) {
+                        Icon(
+                            imageVector = Icons.Default.ScreenRotation,
+                            contentDescription = if (landscapeRequested) {
+                                "Rotate to portrait"
+                            } else {
+                                "Rotate to landscape"
+                            },
+                            tint = if (landscapeRequested) VibeColors.EmeraldGlow else Color.White
+                        )
+                    }
+                    IconButton(onClick = {
+                        bumpInteraction()
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onToggleLike()
+                    }) {
+                        Icon(
+                            imageVector = if (isLiked) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
+                            contentDescription = "Like",
+                            tint = if (isLiked) VibeColors.Emerald else Color.White
+                        )
+                    }
+                    IconButton(onClick = {
+                        bumpInteraction()
+                        onSaveToVault()
+                    }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                            contentDescription = "Save to Vault",
+                            tint = Color.White
+                        )
+                    }
+                }
+
+                // Bottom gradient bar
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f))
+                            )
+                        )
+                        .safeDrawingPadding()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    Slider(
+                        value = sliderValue,
+                        onValueChange = {
+                            bumpInteraction()
+                            isDraggingSlider = true
+                            dragFraction = it
+                        },
+                        onValueChangeFinished = {
+                            isDraggingSlider = false
+                            bumpInteraction()
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSeekTo((dragFraction * durationMs).toLong())
+                        },
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = VibeColors.EmeraldGlow,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+                        )
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val displayedPos = if (isDraggingSlider) {
+                            (dragFraction * durationMs).toLong()
+                        } else {
+                            playbackState.positionMs
+                        }
+                        Text(
+                            text = formatDurationMs(displayedPos) + " / " + formatDurationMs(playbackState.durationMs),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (!immersive) {
+                            IconButton(onClick = {
+                                bumpInteraction()
+                                onToggleShuffle()
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Default.Shuffle,
+                                    contentDescription = "Shuffle",
+                                    tint = if (shuffleEnabled) VibeColors.EmeraldGlow else Color.White.copy(alpha = 0.8f)
+                                )
+                            }
+                        }
+                        IconButton(onClick = {
+                            bumpInteraction()
+                            onSkipPrevious()
+                        }) {
+                            Icon(
+                                imageVector = Icons.Default.SkipPrevious,
+                                contentDescription = "Previous",
+                                tint = Color.White,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
+                        Surface(
+                            onClick = {
+                                bumpInteraction()
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onTogglePlayPause()
+                            },
+                            shape = CircleShape,
+                            color = Color.White,
+                            modifier = Modifier
+                                .padding(horizontal = 8.dp)
+                                .size(52.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                if (playbackState.isBuffering) {
+                                    CircularProgressIndicator(
+                                        color = Color.Black,
+                                        strokeWidth = 2.5.dp,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (playbackState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                        contentDescription = "Play/Pause",
+                                        tint = Color.Black,
+                                        modifier = Modifier.size(30.dp)
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(onClick = {
+                            bumpInteraction()
+                            onSkipNext()
+                        }) {
+                            Icon(
+                                imageVector = Icons.Default.SkipNext,
+                                contentDescription = "Next",
+                                tint = Color.White,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
+                        if (!immersive) {
+                            IconButton(onClick = {
+                                bumpInteraction()
+                                onCycleRepeat()
+                            }) {
+                                Icon(
+                                    imageVector = if (repeatMode == RepeatMode.ONE) {
+                                        Icons.Default.RepeatOne
+                                    } else {
+                                        Icons.Default.Repeat
+                                    },
+                                    contentDescription = "Repeat",
+                                    tint = if (repeatMode != RepeatMode.OFF) {
+                                        VibeColors.EmeraldGlow
+                                    } else {
+                                        Color.White.copy(alpha = 0.8f)
+                                    }
+                                )
+                            }
+                        }
+                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                            Surface(
+                                onClick = onOpenQueue,
+                                shape = RoundedCornerShape(20.dp),
+                                color = Color.White.copy(alpha = 0.16f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                                        contentDescription = "Up Next",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Up Next",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

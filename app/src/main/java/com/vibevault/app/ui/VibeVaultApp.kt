@@ -39,6 +39,8 @@ import com.vibevault.app.feature.discovery.SmartMixGenerator
 import com.vibevault.app.feature.search.SearchCache
 import com.vibevault.app.feature.search.SearchRankingEngine
 import com.vibevault.app.ui.components.AddToPlaylistSheet
+import com.vibevault.app.core.playback.PlayerDisplayMode
+import com.vibevault.app.core.playback.PlayerDisplayModeTransitions
 import com.vibevault.app.ui.components.YouTubePlayerOverlay
 import com.vibevault.app.ui.components.QueueBottomSheet
 import com.vibevault.app.ui.screens.HomeScreen
@@ -64,7 +66,8 @@ fun VibeVaultApp(container: AppContainer) {
     val likedIds = remember(likedTracks) { likedTracks.map { it.id }.toSet() }
 
     var selectedTab by remember { mutableIntStateOf(0) }
-    var isPlayerExpanded by remember { mutableStateOf(false) }
+    var playerDisplayMode by remember { mutableStateOf(PlayerDisplayMode.MINI) }
+    val isPlayerExpanded = playerDisplayMode.isExpanded
     var showQueueSheet by remember { mutableStateOf(false) }
     var trackForPlaylist by remember { mutableStateOf<Track?>(null) }
     var selectedPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
@@ -189,11 +192,18 @@ fun VibeVaultApp(container: AppContainer) {
         else -> 86.dp
     }
 
-    BackHandler(enabled = isPlayerExpanded || selectedPlaylist != null) {
+    // System Back: FULLSCREEN_VIDEO -> NOW_PLAYING -> MINI, then playlist detail, never leaving unexpectedly.
+    val playerBackTarget = if (currentTrack != null) PlayerDisplayModeTransitions.onBack(playerDisplayMode) else null
+    BackHandler(enabled = playerBackTarget != null || selectedPlaylist != null) {
         when {
-            isPlayerExpanded -> isPlayerExpanded = false
+            playerBackTarget != null -> playerDisplayMode = playerBackTarget
             selectedPlaylist != null -> selectedPlaylist = null
         }
+    }
+
+    // A dismissed player resets to the mini presentation for the next track.
+    LaunchedEffect(currentTrack == null) {
+        if (currentTrack == null) playerDisplayMode = PlayerDisplayModeTransitions.onPlayerDismissed()
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -265,6 +275,7 @@ fun VibeVaultApp(container: AppContainer) {
                         bottomSpacer = bottomPlayerSpacer,
                         onPlayTrack = { track, queue ->
                             container.playbackController.playTrack(track, queue)
+                            playerDisplayMode = PlayerDisplayModeTransitions.onTrackSelected()
                         },
                         onToggleLike = { track ->
                             scope.launch { container.repository.toggleLike(track) }
@@ -292,6 +303,7 @@ fun VibeVaultApp(container: AppContainer) {
                         onFilterChange = { f -> searchState = searchState.copy(activeFilter = f) },
                         onPlayTrack = { track, queue ->
                             container.playbackController.playTrack(track, queue)
+                            playerDisplayMode = PlayerDisplayModeTransitions.onTrackSelected()
                         },
                         onToggleLike = { track ->
                             scope.launch { container.repository.toggleLike(track) }
@@ -329,6 +341,7 @@ fun VibeVaultApp(container: AppContainer) {
                         },
                         onPlayTrack = { track, queue ->
                             container.playbackController.playTrack(track, queue)
+                            playerDisplayMode = PlayerDisplayModeTransitions.onTrackSelected()
                         },
                         onToggleLike = { track ->
                             scope.launch { container.repository.toggleLike(track) }
@@ -345,12 +358,14 @@ fun VibeVaultApp(container: AppContainer) {
         if (currentTrack != null) {
             YouTubePlayerOverlay(
                 playbackState = playbackState,
-                isExpanded = isPlayerExpanded,
+                displayMode = playerDisplayMode,
                 dynamicColor = dynamicColor,
                 isLiked = isCurrentLiked,
                 youtubeBridge = container.playbackController.youtubeBridge,
-                onExpand = { isPlayerExpanded = true },
-                onCollapse = { isPlayerExpanded = false },
+                onExpand = { playerDisplayMode = PlayerDisplayModeTransitions.onExpandMini() },
+                onCollapse = { playerDisplayMode = PlayerDisplayModeTransitions.onCollapseNowPlaying() },
+                onEnterFullScreen = { playerDisplayMode = PlayerDisplayModeTransitions.onEnterFullScreen() },
+                onExitFullScreen = { playerDisplayMode = PlayerDisplayModeTransitions.onExitFullScreen() },
                 onTogglePlayPause = { container.playbackController.togglePlayPause() },
                 onRetry = { container.playbackController.retryCurrentTrack() },
                 onSkipNext = { container.playbackController.skipNext() },
@@ -361,7 +376,12 @@ fun VibeVaultApp(container: AppContainer) {
                 onToggleLike = {
                     scope.launch { container.repository.toggleLike(currentTrack) }
                 },
-                onOpenQueue = { showQueueSheet = true },
+                onOpenQueue = {
+                    if (playerDisplayMode.isFullScreenVideo) {
+                        playerDisplayMode = PlayerDisplayModeTransitions.onOpenQueueFromFullScreen()
+                    }
+                    showQueueSheet = true
+                },
                 onAddToPlaylist = { trackForPlaylist = it }
             )
         }
@@ -374,6 +394,7 @@ fun VibeVaultApp(container: AppContainer) {
                 isPlaying = playbackState.isPlaying,
                 onSelectTrack = { track ->
                     container.playbackController.playTrack(track, queueState.items)
+                    playerDisplayMode = PlayerDisplayModeTransitions.onTrackSelected()
                 },
                 onDismiss = { showQueueSheet = false }
             )
