@@ -21,3 +21,10 @@
   - `SmartMixGenerator.kt`: Up to 2 auto-curated Genre Mood Vaults (`>= 3` tracks each) and wide 2-step artist spacing in `diversifyArtists()`.
   - `scripts/verify_apk.sh` + `Sprint2DiscoverySearchComplianceTest.kt`: Error 153 (`youtubePlayer >= 13.x`, no hardcoded `youtube.com` origin) & tracked secret hygiene gates + 6 new Sprint 2 regression tests.
 - **Verification Gate (`./scripts/verify_all.sh`):** **243/243 unit tests passing**, **0 Kotlin compiler warnings**, **all 11 `verify_apk.sh` Play Store & Pure-YouTube compliance gates PASS**, live YouTube Data API v3 check **HTTP 200**.
+
+## Activity Log
+
+- **2026-12-22 12:21:50 CET** | **lane:** Irelia | **status:** Sprint 3 Core & Playback complete: playbackSpeed (0.75x-1.5x), sleepTimer (15/30/45/60m + End of Track), 6s position-preserving buffering stall auto-recovery watchdog, and next-2 Coil thumbnail preload | **commit:** 2120595 | **tests:** 251/251 unit tests pass, 0 Kotlin warnings, all verify_all.sh gates PASS
+- **2026-12-22 12:23:52 CET** | **lane:** Vayne | **status:** Sprint 3 Commit #2 (UI/UX & Motion): Rare Materials HomeScreen & Onyx/Platinum nav bar, Speed & Sleep Timer pill + modal sheet, tactile spring & haptics; Adversarial Critic 100/100 | **commit:** 8d7244f | **tests:** 251/251 passed, 0 warnings
+- **2026-12-22 12:24:36 CET** | **lane:** Kalista | **status:** Sprint 3 Commit #3 landed: SimilarVibesEngine, VaultStatsCalculator, SmartRecentSearches + Sprint3VaultIntelligenceTest; full verify_all.sh + Adversarial Critic 100/100 PASS | **commit:** e96c8a8 | **tests:** 251/251
+- **2026-12-22 12:32:00 CET** | **lane:** Lux | **status:** Fixed full-screen overlay overlap from device screenshot: translucent top/bottom gradients replaced with solid opaque OnyxDeep header + control dock (Brushed Platinum hairlines) so YouTube native title/channel bar and bottom watermark never bleed behind VibeVault title/artist/pills; Save to Vault / Speed-Sleep / Up Next pills bounded with weight(1f, fill=false), single-line ellipsis; verify_all.sh 251/251, 0 warnings, Adversarial Critic 100/100 | **commit:** 5663a7c | **tests:** 251/251 passed, 0 warnings
