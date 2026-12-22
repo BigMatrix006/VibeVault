@@ -104,7 +104,7 @@ class ResourcesManifestAndEntryPointsTest {
     }
 
     @Test
-    fun launcherVectors_useAdaptiveIconCanvasAndEmeraldBrand() {
+    fun launcherVectors_useAdaptiveIconCanvasAndCozyNostalgicBrand() {
         for (name in File(res, "drawable").listFiles().orEmpty().filter { it.extension == "xml" }.map { it.name }.sorted()) {
             val doc = parse(File(res, "drawable/" + name))
             val v = doc.documentElement
@@ -116,7 +116,22 @@ class ResourcesManifestAndEntryPointsTest {
             assertTrue(elements(doc, "path").isNotEmpty())
             elements(doc, "path").forEach { assertTrue(name + " path without data", it.android("pathData").isNotBlank()) }
         }
-        assertTrue(File(res, "drawable/ic_launcher_foreground.xml").readText().contains("#1DB954", ignoreCase = true))
+        // Cozy & Nostalgic direction: warm antique brass / honey gold medallion and cream-amber V.
+        val foreground = File(res, "drawable/ic_launcher_foreground.xml").readText()
+        for (warm in listOf("#FFE4A3", "#E6A94C", "#9E6324", "#FFF6E5", "#F5C77E", "#D98836")) {
+            assertTrue("Foreground missing cozy warm-gold/amber tone " + warm, foreground.contains(warm, ignoreCase = true))
+        }
+        val background = File(res, "drawable/ic_launcher_background.xml").readText()
+        for (warm in listOf("#1A110C", "#5C341C", "#A65E26")) {
+            assertTrue("Background missing cozy espresso/amber tone " + warm, background.contains(warm, ignoreCase = true))
+        }
+        // The launcher icon must not carry the old emerald or platinum palettes.
+        for (name in listOf("ic_launcher_background.xml", "ic_launcher_foreground.xml")) {
+            val text = File(res, "drawable/" + name).readText()
+            assertFalse(name + " still uses emerald #1DB954", text.contains("#1DB954", ignoreCase = true))
+        }
+        val monochrome = File(res, "drawable/ic_launcher_monochrome.xml").readText()
+        assertTrue("Monochrome layer must be pure white", monochrome.contains("#FFFFFF", ignoreCase = true))
     }
 
     @Test

@@ -5,67 +5,57 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Luxury matte obsidian-to-graphite vault chamber with a subtle studio-lit center glow -->
+    <!-- Cozy late-night vinyl room: deep espresso-walnut base -->
+    <path
+        android:pathData="M0,0h108v108h-108z"
+        android:fillColor="#1A110C" />
+    <!-- Warming into vintage mahogany and a honey-amber candlelight halo behind the emblem -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="radial"
                 android:centerX="54"
-                android:centerY="48"
-                android:gradientRadius="64"
-                android:startColor="#1E222A"
-                android:centerColor="#111318"
-                android:endColor="#050608" />
+                android:centerY="50"
+                android:gradientRadius="60"
+                android:startColor="#A65E26"
+                android:centerColor="#5C341C"
+                android:endColor="#00241710" />
         </aapt:attr>
     </path>
-    <!-- Diagonal brushed-titanium light sheen -->
+    <!-- Soft warm studio-lamp highlight from the top-left -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:type="linear"
-                android:startX="8"
-                android:startY="0"
-                android:endX="100"
-                android:endY="108"
-                android:startColor="#00FFFFFF"
-                android:centerColor="#14FFFFFF"
-                android:endColor="#00FFFFFF" />
+                android:type="radial"
+                android:centerX="32"
+                android:centerY="28"
+                android:gradientRadius="46"
+                android:startColor="#3DFFD9A0"
+                android:endColor="#00FFD9A0" />
         </aapt:attr>
     </path>
-    <!-- Second, finer brushed band crossing the sheen -->
+    <!-- Concentric vinyl-record micro-grooves etched in warm antique gold -->
     <path
-        android:pathData="M0,62 L62,0 L74,0 L0,74 Z"
-        android:fillColor="#08FFFFFF" />
-    <path
-        android:pathData="M40,108 L108,40 L108,47 L47,108 Z"
-        android:fillColor="#06FFFFFF" />
-    <!-- Precision vault-combination dial: outer silver-etched ring -->
-    <path
-        android:pathData="M54,16.8 A37.2,37.2 0 1,1 53.99,16.8 Z"
-        android:strokeColor="#18FFFFFF"
+        android:pathData="M54,18.5 A35.5,35.5 0 1,1 53.99,18.5 Z"
+        android:strokeColor="#24F3C677"
         android:strokeWidth="0.55"
         android:fillColor="#00000000" />
-    <!-- 36 micro-calibrated dial ticks with prominent cardinal lock notches at 12/3/6/9 -->
     <path
-        android:pathData="M54.00,17.60 L54.00,22.00 M60.15,19.14 L59.80,21.11 M66.11,20.73 L65.42,22.61 M71.70,23.34 L70.70,25.07 M76.75,26.88 L75.47,28.41 M81.12,31.25 L79.59,32.53 M84.66,36.30 L82.93,37.30 M87.27,41.89 L85.39,42.58 M88.86,47.85 L86.89,48.20 M90.40,54.00 L86.00,54.00 M88.86,60.15 L86.89,59.80 M87.27,66.11 L85.39,65.42 M84.66,71.70 L82.93,70.70 M81.12,76.75 L79.59,75.47 M76.75,81.12 L75.47,79.59 M71.70,84.66 L70.70,82.93 M66.11,87.27 L65.42,85.39 M60.15,88.86 L59.80,86.89 M54.00,90.40 L54.00,86.00 M47.85,88.86 L48.20,86.89 M41.89,87.27 L42.58,85.39 M36.30,84.66 L37.30,82.93 M31.25,81.12 L32.53,79.59 M26.88,76.75 L28.41,75.47 M23.34,71.70 L25.07,70.70 M20.73,66.11 L22.61,65.42 M19.14,60.15 L21.11,59.80 M17.60,54.00 L22.00,54.00 M19.14,47.85 L21.11,48.20 M20.73,41.89 L22.61,42.58 M23.34,36.30 L25.07,37.30 M26.88,31.25 L28.41,32.53 M31.25,26.88 L32.53,28.41 M36.30,23.34 L37.30,25.07 M41.89,20.73 L42.58,22.61 M47.85,19.14 L48.20,21.11"
-        android:strokeColor="#3DFFFFFF"
-        android:strokeWidth="0.6"
-        android:strokeLineCap="butt"
+        android:pathData="M54,21 A33,33 0 1,1 53.99,21 Z"
+        android:strokeColor="#14F3C677"
+        android:strokeWidth="0.45"
         android:fillColor="#00000000" />
-    <!-- Cardinal lock notches emphasized -->
     <path
-        android:pathData="M54.00,17.60 L54.00,22.00 M90.40,54.00 L86.00,54.00 M54.00,90.40 L54.00,86.00 M17.60,54.00 L22.00,54.00"
-        android:strokeColor="#8CFFFFFF"
-        android:strokeWidth="1.1"
-        android:strokeLineCap="butt"
+        android:pathData="M54,23.5 A30.5,30.5 0 1,1 53.99,23.5 Z"
+        android:strokeColor="#24F3C677"
+        android:strokeWidth="0.55"
         android:fillColor="#00000000" />
-    <!-- Inner silver-etched ring framing the emblem chamber -->
     <path
-        android:pathData="M54,21.6 A32.4,32.4 0 1,1 53.99,21.6 Z"
-        android:strokeColor="#2AFFFFFF"
-        android:strokeWidth="0.7"
+        android:pathData="M54,26 A28,28 0 1,1 53.99,26 Z"
+        android:strokeColor="#14F3C677"
+        android:strokeWidth="0.45"
         android:fillColor="#00000000" />
-    <!-- Edge vignette: obsidian depth at the corners on every mask -->
+    <!-- Outer espresso-walnut vignette for late-night depth -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
@@ -73,9 +63,9 @@
                 android:centerX="54"
                 android:centerY="54"
                 android:gradientRadius="76"
-                android:startColor="#00050608"
-                android:centerColor="#00050608"
-                android:endColor="#C0000000" />
+                android:startColor="#001A110C"
+                android:centerColor="#001A110C"
+                android:endColor="#D91A110C" />
         </aapt:attr>
     </path>
 </vector>
