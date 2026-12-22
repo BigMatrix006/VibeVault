@@ -34,4 +34,15 @@ class CoreContractsTest {
         assertFalse(q.hasPrevious)
         assertEquals(t1, q.currentTrack)
     }
+
+    @Test
+    fun youtubeUrlExtraction_supportsStandardShortAndMusicLinks() {
+        assertEquals("dQw4w9WgXcQ", YouTubeDataApiClient.extractVideoIdFromUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
+        assertEquals("dQw4w9WgXcQ", YouTubeDataApiClient.extractVideoIdFromUrl("https://youtu.be/dQw4w9WgXcQ?si=test"))
+        assertEquals("dQw4w9WgXcQ", YouTubeDataApiClient.extractVideoIdFromUrl("https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RD"))
+        assertEquals("dQw4w9WgXcQ", YouTubeDataApiClient.extractVideoIdFromUrl("https://youtube.com/shorts/dQw4w9WgXcQ"))
+        val direct = YouTubeDataApiClient.directTrackFromUrl("https://youtu.be/dQw4w9WgXcQ")
+        assertEquals("yt:dQw4w9WgXcQ", direct?.id)
+        assertEquals(TrackSource.YOUTUBE, direct?.source)
+    }
 }

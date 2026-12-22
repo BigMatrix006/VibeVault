@@ -1,0 +1,409 @@
+package com.vibevault.app.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
+import com.vibevault.app.AppContainer
+import com.vibevault.app.BuildConfig
+import com.vibevault.app.feature.playlists.PlaylistQueueCoordinator
+import com.vibevault.app.core.model.PlaylistSummary
+import com.vibevault.app.core.model.SearchFilter
+import com.vibevault.app.core.model.SearchUiState
+import com.vibevault.app.core.model.Track
+import com.vibevault.app.core.model.TrackSource
+import com.vibevault.app.feature.discovery.SmartMixGenerator
+import com.vibevault.app.feature.search.SearchCache
+import com.vibevault.app.feature.search.SearchRankingEngine
+import com.vibevault.app.ui.components.AddToPlaylistSheet
+import com.vibevault.app.ui.components.DspEqualizerSheet
+import com.vibevault.app.ui.components.DualEnginePlayerOverlay
+import com.vibevault.app.ui.components.QueueBottomSheet
+import com.vibevault.app.ui.screens.HomeScreen
+import com.vibevault.app.ui.screens.LibraryScreen
+import com.vibevault.app.ui.screens.SearchScreen
+import com.vibevault.app.ui.theme.VibeColors
+import com.vibevault.app.ui.theme.rememberDynamicTrackColor
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+
+@Composable
+fun VibeVaultApp(container: AppContainer) {
+    val scope = rememberCoroutineScope()
+    val playbackState by container.playbackController.playbackState.collectAsStateWithLifecycle()
+    val queueState by container.playbackController.queueState.collectAsStateWithLifecycle()
+    val dspState by container.dspController.state.collectAsStateWithLifecycle()
+
+    val likedTracks by container.repository.observeLikedTracks().collectAsStateWithLifecycle(initialValue = emptyList())
+    val recentlyPlayed by container.repository.observeRecentlyPlayed(25).collectAsStateWithLifecycle(initialValue = emptyList())
+    val mostPlayed by container.repository.observeMostPlayed(20).collectAsStateWithLifecycle(initialValue = emptyList())
+    val playlists by container.repository.observePlaylists().collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val likedIds = remember(likedTracks) { likedTracks.map { it.id }.toSet() }
+
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var isPlayerExpanded by remember { mutableStateOf(false) }
+    var showDspSheet by remember { mutableStateOf(false) }
+    var showQueueSheet by remember { mutableStateOf(false) }
+    var trackForPlaylist by remember { mutableStateOf<Track?>(null) }
+    var selectedPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
+
+    val selectedPlaylistTracks by remember(selectedPlaylist?.id) {
+        selectedPlaylist?.let { container.repository.observePlaylistTracks(it.id) } ?: flowOf(emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    // Discovery state (Audius trending + SmartMixGenerator)
+    var trendingAudius by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var isDiscoveryLoading by remember { mutableStateOf(true) }
+    var discoveryError by remember { mutableStateOf<String?>(null) }
+    var refreshTrigger by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(refreshTrigger) {
+        isDiscoveryLoading = true
+        discoveryError = null
+        val result = container.repository.getTrendingAudius(24)
+        result.onSuccess { list ->
+            trendingAudius = list
+        }.onFailure { err ->
+            discoveryError = err.message ?: "Network error"
+        }
+        isDiscoveryLoading = false
+    }
+
+    val discoveryState = remember(
+        likedTracks,
+        recentlyPlayed,
+        mostPlayed,
+        trendingAudius,
+        isDiscoveryLoading,
+        discoveryError
+    ) {
+        SmartMixGenerator.buildDiscoveryState(
+            likedTracks = likedTracks,
+            recentlyPlayed = recentlyPlayed,
+            mostPlayed = mostPlayed,
+            trendingAudius = trendingAudius,
+            isLoading = isDiscoveryLoading,
+            error = discoveryError
+        )
+    }
+
+    // On-device YouTube Data API v3 key configuration (SharedPreferences "vibevault_prefs" / "youtube_api_key")
+    val appContext = LocalContext.current
+    val prefs = remember(appContext) {
+        appContext.getSharedPreferences("vibevault_prefs", Context.MODE_PRIVATE)
+    }
+    var savedYouTubeKey by remember {
+        mutableStateOf(prefs.getString("youtube_api_key", "")?.trim().orEmpty())
+    }
+    var apiKeyVersion by remember { mutableIntStateOf(0) }
+    val hasYouTubeApiKey = savedYouTubeKey.isNotBlank() || BuildConfig.YOUTUBE_API_KEY.isNotBlank()
+
+    // Unified Search state with Kalista's SearchCache + SearchRankingEngine
+    val searchCache = remember { SearchCache() }
+    var searchState by remember { mutableStateOf(SearchUiState()) }
+    var recentQueries by remember { mutableStateOf<List<String>>(emptyList()) }
+
+    LaunchedEffect(searchState.query, searchState.activeFilter, apiKeyVersion) {
+        val q = searchState.query.trim()
+        val filter = searchState.activeFilter
+        if (q.isEmpty()) {
+            searchState = searchState.copy(results = emptyList(), suggestions = emptyList(), isLoading = false, error = null)
+            return@LaunchedEffect
+        }
+        searchCache.get(q, filter)?.let { cached ->
+            searchState = searchState.copy(results = cached, isLoading = false, error = null)
+            return@LaunchedEffect
+        }
+        searchState = searchState.copy(isLoading = true, error = null)
+        delay(350L)
+        val searchResult = runCatching { container.repository.searchOnline(q, filter) }
+        val raw = searchResult.getOrNull().orEmpty()
+        val errorMsg = searchResult.exceptionOrNull()?.message
+        val yt = raw.filter { it.source == TrackSource.YOUTUBE }
+        val audius = raw.filter { it.source == TrackSource.AUDIUS }
+        val ranked = SearchRankingEngine.rankAndFilter(
+            query = q,
+            filter = filter,
+            youtubeResults = yt,
+            audiusResults = audius,
+            savedTracks = likedTracks
+        )
+        if (errorMsg == null) {
+            searchCache.put(q, filter, ranked)
+        }
+        if (q.length >= 2) {
+            recentQueries = (listOf(q) + recentQueries.filterNot { it.equals(q, ignoreCase = true) }).take(10)
+        }
+        val suggestions = SearchRankingEngine.buildSuggestions(
+            query = q,
+            recentQueries = recentQueries,
+            catalogTracks = likedTracks + trendingAudius + ranked
+        )
+        searchState = searchState.copy(
+            results = ranked,
+            suggestions = suggestions,
+            isLoading = false,
+            error = errorMsg
+        )
+    }
+
+    // Dynamic album-art color extraction for Now Playing & Mini-Player
+    val currentTrack = playbackState.currentTrack
+    val fallbackAccent = if (currentTrack?.source == TrackSource.YOUTUBE) {
+        VibeColors.YouTubeCrimson
+    } else {
+        VibeColors.Emerald
+    }
+    val dynamicColor by rememberDynamicTrackColor(
+        artworkUrl = currentTrack?.artworkUrl,
+        fallback = fallbackAccent
+    )
+
+    val isCurrentLiked = currentTrack != null && (currentTrack.id in likedIds || currentTrack.isLiked)
+
+    // Reserve enough bottom scroll clearance for either the slim Audius bar or >=200dp YouTube dock
+    val bottomPlayerSpacer = when {
+        currentTrack == null -> 16.dp
+        currentTrack.source == TrackSource.YOUTUBE -> 228.dp
+        else -> 86.dp
+    }
+
+    BackHandler(enabled = isPlayerExpanded || selectedPlaylist != null) {
+        when {
+            isPlayerExpanded -> isPlayerExpanded = false
+            selectedPlaylist != null -> selectedPlaylist = null
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = VibeColors.ObsidianBg,
+            bottomBar = {
+                if (!isPlayerExpanded) {
+                    NavigationBar(
+                        containerColor = VibeColors.SurfaceLow,
+                        contentColor = VibeColors.TextPrimary
+                    ) {
+                        NavigationBarItem(
+                            selected = selectedTab == 0,
+                            onClick = { selectedTab = 0 },
+                            icon = { Icon(Icons.Default.Home, contentDescription = "Home") },
+                            label = { Text("Home") },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = VibeColors.EmeraldGlow,
+                                selectedTextColor = VibeColors.EmeraldGlow,
+                                unselectedIconColor = VibeColors.TextSecondary,
+                                unselectedTextColor = VibeColors.TextSecondary,
+                                indicatorColor = VibeColors.Emerald.copy(alpha = 0.16f)
+                            )
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == 1,
+                            onClick = { selectedTab = 1 },
+                            icon = { Icon(Icons.Default.Search, contentDescription = "Search") },
+                            label = { Text("Search") },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = VibeColors.EmeraldGlow,
+                                selectedTextColor = VibeColors.EmeraldGlow,
+                                unselectedIconColor = VibeColors.TextSecondary,
+                                unselectedTextColor = VibeColors.TextSecondary,
+                                indicatorColor = VibeColors.Emerald.copy(alpha = 0.16f)
+                            )
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == 2,
+                            onClick = { selectedTab = 2 },
+                            icon = { Icon(Icons.Default.Lock, contentDescription = "Your Vault") },
+                            label = { Text("Vault") },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = VibeColors.EmeraldGlow,
+                                selectedTextColor = VibeColors.EmeraldGlow,
+                                unselectedIconColor = VibeColors.TextSecondary,
+                                unselectedTextColor = VibeColors.TextSecondary,
+                                indicatorColor = VibeColors.Emerald.copy(alpha = 0.16f)
+                            )
+                        )
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                when (selectedTab) {
+                    0 -> HomeScreen(
+                        discoveryState = discoveryState,
+                        mostPlayed = mostPlayed,
+                        likedIds = likedIds,
+                        currentTrackId = currentTrack?.id,
+                        isPlaying = playbackState.isPlaying,
+                        bottomSpacer = bottomPlayerSpacer,
+                        onPlayTrack = { track, queue ->
+                            container.playbackController.playTrack(track, queue)
+                        },
+                        onToggleLike = { track ->
+                            scope.launch { container.repository.toggleLike(track) }
+                        },
+                        onAddToPlaylist = { track -> trackForPlaylist = track },
+                        onRefresh = { refreshTrigger++ }
+                    )
+
+                    1 -> SearchScreen(
+                        searchState = searchState,
+                        likedIds = likedIds,
+                        currentTrackId = currentTrack?.id,
+                        isPlaying = playbackState.isPlaying,
+                        hasYouTubeApiKey = hasYouTubeApiKey,
+                        currentYouTubeApiKey = savedYouTubeKey,
+                        bottomSpacer = bottomPlayerSpacer,
+                        onSaveYouTubeApiKey = { newKey ->
+                            prefs.edit().putString("youtube_api_key", newKey).apply()
+                            savedYouTubeKey = newKey
+                            searchCache.clear()
+                            apiKeyVersion++
+                        },
+                        onQueryChange = { q -> searchState = searchState.copy(query = q) },
+                        onFilterChange = { f -> searchState = searchState.copy(activeFilter = f) },
+                        onPlayTrack = { track, queue ->
+                            container.playbackController.playTrack(track, queue)
+                        },
+                        onToggleLike = { track ->
+                            scope.launch { container.repository.toggleLike(track) }
+                        },
+                        onAddToPlaylist = { track -> trackForPlaylist = track }
+                    )
+
+                    else -> LibraryScreen(
+                        playlists = playlists,
+                        likedTracks = likedTracks,
+                        recentTracks = recentlyPlayed,
+                        selectedPlaylist = selectedPlaylist,
+                        selectedPlaylistTracks = selectedPlaylistTracks,
+                        likedIds = likedIds,
+                        currentTrackId = currentTrack?.id,
+                        isPlaying = playbackState.isPlaying,
+                        bottomSpacer = bottomPlayerSpacer,
+                        onSelectPlaylist = { selectedPlaylist = it },
+                        onCreatePlaylist = { name ->
+                            val validated = PlaylistQueueCoordinator.validatePlaylistName(name)
+                            if (validated is PlaylistQueueCoordinator.ValidationResult.Valid) {
+                                scope.launch { container.repository.createPlaylist(validated.sanitizedName) }
+                            }
+                        },
+                        onDeletePlaylist = { playlistId ->
+                            scope.launch {
+                                container.database.dao().deletePlaylist(playlistId)
+                                if (selectedPlaylist?.id == playlistId) selectedPlaylist = null
+                            }
+                        },
+                        onRemoveTrackFromPlaylist = { playlistId, trackId ->
+                            scope.launch {
+                                container.database.dao().removeTrackFromPlaylist(playlistId, trackId)
+                            }
+                        },
+                        onPlayTrack = { track, queue ->
+                            container.playbackController.playTrack(track, queue)
+                        },
+                        onToggleLike = { track ->
+                            scope.launch { container.repository.toggleLike(track) }
+                        },
+                        onAddToPlaylist = { track -> trackForPlaylist = track }
+                    )
+                }
+
+
+            }
+        }
+
+        // Single Persistent Dual-Engine Player Host (never unmounts YouTubePlayerView on expand/collapse)
+        if (currentTrack != null) {
+            DualEnginePlayerOverlay(
+                playbackState = playbackState,
+                isExpanded = isPlayerExpanded,
+                dynamicColor = dynamicColor,
+                isLiked = isCurrentLiked,
+                youtubeBridge = container.playbackController.youtubeBridge,
+                onExpand = { isPlayerExpanded = true },
+                onCollapse = { isPlayerExpanded = false },
+                onTogglePlayPause = { container.playbackController.togglePlayPause() },
+                onSkipNext = { container.playbackController.skipNext() },
+                onSkipPrevious = { container.playbackController.skipPrevious() },
+                onSeekTo = { container.playbackController.seekTo(it) },
+                onToggleShuffle = { container.playbackController.toggleShuffle() },
+                onCycleRepeat = { container.playbackController.cycleRepeatMode() },
+                onToggleLike = {
+                    scope.launch { container.repository.toggleLike(currentTrack) }
+                },
+                onOpenQueue = { showQueueSheet = true },
+                onOpenDsp = { showDspSheet = true },
+                onAddToPlaylist = { trackForPlaylist = it }
+            )
+        }
+
+        if (showDspSheet) {
+            DspEqualizerSheet(
+                dspState = dspState,
+                dspController = container.dspController,
+                onDismiss = { showDspSheet = false }
+            )
+        }
+
+        if (showQueueSheet) {
+            QueueBottomSheet(
+                queueState = queueState,
+                isPlaying = playbackState.isPlaying,
+                onSelectTrack = { track ->
+                    container.playbackController.playTrack(track, queueState.items)
+                },
+                onDismiss = { showQueueSheet = false }
+            )
+        }
+
+        trackForPlaylist?.let { track ->
+            AddToPlaylistSheet(
+                track = track,
+                playlists = playlists,
+                onAddToPlaylist = { playlistId, t ->
+                    scope.launch { container.repository.addTrackToPlaylist(playlistId, t) }
+                },
+                onCreatePlaylistAndAdd = { name, t ->
+                    val validated = PlaylistQueueCoordinator.validatePlaylistName(name)
+                    if (validated is PlaylistQueueCoordinator.ValidationResult.Valid) {
+                        scope.launch {
+                            val id = container.repository.createPlaylist(validated.sanitizedName)
+                            container.repository.addTrackToPlaylist(id, t)
+                        }
+                    }
+                },
+                onDismiss = { trackForPlaylist = null }
+            )
+        }
+    }
+}

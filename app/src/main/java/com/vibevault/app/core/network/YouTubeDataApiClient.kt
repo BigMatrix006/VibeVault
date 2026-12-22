@@ -101,6 +101,34 @@ class YouTubeDataApiClient(
     }
 
     companion object {
+        private val YT_URL_PATTERNS = listOf(
+            Regex("""(?:https?://)?(?:www\.|m\.|music\.)?youtube\.com/watch\?(?:[^#]*&)?v=([A-Za-z0-9_-]{11})"""),
+            Regex("""(?:https?://)?youtu\.be/([A-Za-z0-9_-]{11})"""),
+            Regex("""(?:https?://)?(?:www\.|m\.)?youtube\.com/(?:shorts|embed)/([A-Za-z0-9_-]{11})""")
+        )
+
+        fun extractVideoIdFromUrl(input: String): String? {
+            val trimmed = input.trim()
+            for (pattern in YT_URL_PATTERNS) {
+                val match = pattern.find(trimmed)
+                if (match != null) return match.groupValues[1]
+            }
+            return null
+        }
+
+        fun directTrackFromUrl(input: String): Track? {
+            val videoId = extractVideoIdFromUrl(input) ?: return null
+            return Track(
+                id = Track.canonicalId(TrackSource.YOUTUBE, videoId),
+                source = TrackSource.YOUTUBE,
+                externalId = videoId,
+                title = "YouTube Video ($videoId)",
+                artist = "YouTube",
+                artworkUrl = "https://img.youtube.com/vi/$videoId/hqdefault.jpg",
+                hasVideo = true
+            )
+        }
+
         private val ISO_DURATION_REGEX = Regex("""^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$""")
 
         fun parseIso8601DurationMs(iso: String): Long {

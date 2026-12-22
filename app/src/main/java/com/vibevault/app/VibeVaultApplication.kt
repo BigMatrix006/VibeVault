@@ -12,17 +12,26 @@ import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 class AppContainer(context: Context) {
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("vibevault_prefs", Context.MODE_PRIVATE)
+
     val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
-    val database: VibeVaultDatabase = VibeVaultDatabase.build(context)
-    val youtubeClient = YouTubeDataApiClient(httpClient)
+    val database: VibeVaultDatabase = VibeVaultDatabase.build(appContext)
+    val youtubeClient = YouTubeDataApiClient(
+        httpClient = httpClient,
+        apiKeyProvider = {
+            prefs.getString("youtube_api_key", null)?.trim().takeUnless { it.isNullOrEmpty() }
+                ?: BuildConfig.YOUTUBE_API_KEY
+        }
+    )
     val audiusClient = AudiusApiClient(httpClient)
     val repository = OnlineMusicRepository(database.dao(), youtubeClient, audiusClient)
     val dspController = AudioDspController()
-    val playbackController = PlaybackController(context.applicationContext, repository)
+    val playbackController = PlaybackController(appContext, repository)
 }
 
 class VibeVaultApplication : Application() {

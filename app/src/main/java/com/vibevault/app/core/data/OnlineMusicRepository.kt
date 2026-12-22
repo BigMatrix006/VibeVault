@@ -3,6 +3,7 @@ package com.vibevault.app.core.data
 import com.vibevault.app.core.data.local.PlaybackHistoryEntity
 import com.vibevault.app.core.data.local.PlaylistEntity
 import com.vibevault.app.core.data.local.PlaylistTrackCrossRef
+import com.vibevault.app.core.data.local.QueueItemEntity
 import com.vibevault.app.core.data.local.VibeVaultDao
 import com.vibevault.app.core.data.local.toDomain
 import com.vibevault.app.core.data.local.toEntity
@@ -24,6 +25,9 @@ class OnlineMusicRepository(
     fun observeLikedTracks(): Flow<List<Track>> =
         dao.observeLikedTracks().map { list -> list.map { it.toDomain() } }
 
+    fun observeLikedTrackIds(): Flow<Set<String>> =
+        dao.observeLikedTrackIds().map { it.toSet() }
+
     fun observeRecentlyPlayed(limit: Int = 30): Flow<List<Track>> =
         dao.observeRecentlyPlayed(limit).map { list -> list.map { it.toDomain() } }
 
@@ -31,13 +35,14 @@ class OnlineMusicRepository(
         dao.observeMostPlayed(limit).map { list -> list.map { it.toDomain() } }
 
     fun observePlaylists(): Flow<List<PlaylistSummary>> =
-        dao.observePlaylists().map { list ->
+        dao.observePlaylistsWithCount().map { list ->
             list.map {
                 PlaylistSummary(
                     id = it.id,
                     name = it.name,
                     description = it.description,
                     coverUrl = it.coverUrl,
+                    trackCount = it.trackCount,
                     updatedAt = it.updatedAt
                 )
             }
@@ -45,6 +50,30 @@ class OnlineMusicRepository(
 
     fun observePlaylistTracks(playlistId: Long): Flow<List<Track>> =
         dao.observePlaylistTracks(playlistId).map { list -> list.map { it.toDomain() } }
+
+    fun observeQueueTracks(): Flow<List<Track>> =
+        dao.observeQueueTracks().map { list -> list.map { it.toDomain() } }
+
+    suspend fun getSavedQueueOnce(): List<Track> =
+        dao.getQueueTracksOnce().map { it.toDomain() }
+
+    suspend fun saveQueue(tracks: List<Track>) {
+        tracks.forEach { t ->
+            if (dao.getTrackById(t.id) == null) {
+                dao.upsertTrack(t.toEntity())
+            }
+        }
+        dao.clearQueue()
+        if (tracks.isNotEmpty()) {
+            dao.insertQueueItems(
+                tracks.mapIndexed { idx, t -> QueueItemEntity(position = idx, trackId = t.id) }
+            )
+        }
+    }
+
+    suspend fun searchSavedTracksFts(ftsQuery: String, limit: Int = 40): List<Track> =
+        runCatching { dao.searchSavedTracksFts(ftsQuery, limit).map { it.toDomain() } }
+            .getOrDefault(emptyList())
 
     suspend fun getTrendingAudius(limit: Int = 20): Result<List<Track>> =
         audiusClient.getTrendingTracks(limit)
@@ -55,6 +84,11 @@ class OnlineMusicRepository(
     ): List<Track> = coroutineScope {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return@coroutineScope emptyList()
+
+        // Allow pasting any YouTube URL directly to play immediately via official IFrame Player
+        YouTubeDataApiClient.directTrackFromUrl(trimmed)?.let { directTrack ->
+            return@coroutineScope listOf(directTrack)
+        }
 
         val includeYoutube = filter in setOf(SearchFilter.ALL, SearchFilter.YOUTUBE, SearchFilter.VIDEOS)
         val includeAudius = filter in setOf(SearchFilter.ALL, SearchFilter.AUDIUS, SearchFilter.ARTISTS)
@@ -70,7 +104,6 @@ class OnlineMusicRepository(
         val ytResults = ytDeferred?.await().orEmpty()
         val audiusResults = audiusDeferred?.await().orEmpty()
 
-        // Interleave YouTube and Audius results for a balanced discovery feel
         val merged = mutableListOf<Track>()
         val maxSize = maxOf(ytResults.size, audiusResults.size)
         for (i in 0 until maxSize) {
@@ -101,8 +134,16 @@ class OnlineMusicRepository(
         return nextLiked
     }
 
+    suspend fun saveDominantColor(trackId: String, argb: Int) {
+        dao.setDominantColor(trackId, argb)
+    }
+
     suspend fun createPlaylist(name: String, description: String = ""): Long =
         dao.createPlaylist(PlaylistEntity(name = name.trim(), description = description.trim()))
+
+    suspend fun deletePlaylist(playlistId: Long) {
+        dao.deletePlaylist(playlistId)
+    }
 
     suspend fun addTrackToPlaylist(playlistId: Long, track: Track) {
         if (dao.getTrackById(track.id) == null) {
@@ -116,5 +157,11 @@ class OnlineMusicRepository(
                 position = pos
             )
         )
+        dao.touchPlaylist(playlistId)
+    }
+
+    suspend fun removeTrackFromPlaylist(playlistId: Long, trackId: String) {
+        dao.removeTrackFromPlaylist(playlistId, trackId)
+        dao.touchPlaylist(playlistId)
     }
 }

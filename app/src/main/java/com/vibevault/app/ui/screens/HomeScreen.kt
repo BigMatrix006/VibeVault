@@ -1,0 +1,427 @@
+package com.vibevault.app.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.vibevault.app.core.model.DiscoveryUiState
+import com.vibevault.app.core.model.SmartMix
+import com.vibevault.app.core.model.Track
+import com.vibevault.app.ui.components.TrackArtwork
+import com.vibevault.app.ui.components.TrackRowItem
+import com.vibevault.app.ui.components.TrackSquareCard
+import com.vibevault.app.ui.theme.VibeColors
+import java.util.Calendar
+
+@Composable
+fun HomeScreen(
+    discoveryState: DiscoveryUiState,
+    mostPlayed: List<Track>,
+    likedIds: Set<String>,
+    currentTrackId: String?,
+    isPlaying: Boolean,
+    bottomSpacer: Dp,
+    onPlayTrack: (Track, List<Track>) -> Unit,
+    onToggleLike: (Track) -> Unit,
+    onAddToPlaylist: (Track) -> Unit,
+    onRefresh: () -> Unit
+) {
+    val greeting = remember {
+        when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+            in 5..11 -> "Good morning"
+            in 12..17 -> "Good afternoon"
+            else -> "Good evening"
+        }
+    }
+
+    val quickPicks = discoveryState.quickPicks.take(6)
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        VibeColors.Emerald.copy(alpha = 0.15f),
+                        VibeColors.ObsidianBg,
+                        VibeColors.ObsidianBg
+                    )
+                )
+            ),
+        contentPadding = PaddingValues(top = 16.dp, bottom = bottomSpacer + 16.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp)
+    ) {
+        // Header
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = greeting,
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = VibeColors.TextPrimary
+                    )
+                    Text(
+                        text = "VibeVault • Your Personal Vibe Sanctuary",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = VibeColors.EmeraldGlow
+                    )
+                }
+                IconButton(onClick = onRefresh) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Refresh discovery",
+                        tint = VibeColors.TextSecondary
+                    )
+                }
+            }
+        }
+
+        // Quick-Picks 2-Column Spotify Grid
+        if (quickPicks.isNotEmpty()) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    quickPicks.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            pair.forEach { track ->
+                                QuickPickTile(
+                                    track = track,
+                                    isCurrent = track.id == currentTrackId,
+                                    onClick = { onPlayTrack(track, quickPicks) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (pair.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Loading / Error Banner
+        if (discoveryState.isLoading && discoveryState.trendingAudius.isEmpty()) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 36.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(color = VibeColors.Emerald)
+                        Text(
+                            text = "Opening your Vault & tuning live streams...",
+                            color = VibeColors.TextSecondary,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            }
+        } else if (discoveryState.error != null && discoveryState.trendingAudius.isEmpty()) {
+            item {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = VibeColors.SurfaceCard
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Couldn't load live discovery feed",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = VibeColors.TextPrimary
+                        )
+                        Text(
+                            text = discoveryState.error,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = VibeColors.TextSecondary
+                        )
+                        Button(
+                            onClick = onRefresh,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = VibeColors.Emerald,
+                                contentColor = Color.Black
+                            )
+                        ) {
+                            Text("Retry")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Curated Vault Mixes (from Kalista's SmartMixGenerator)
+        if (discoveryState.smartMixes.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Curated for Your Vault",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = VibeColors.TextPrimary,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(discoveryState.smartMixes, key = { it.id }) { mix ->
+                            SmartMixCard(
+                                mix = mix,
+                                onClick = {
+                                    mix.tracks.firstOrNull()?.let { first ->
+                                        onPlayTrack(first, mix.tracks)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Jump Back In (Recently Played)
+        if (discoveryState.recentlyPlayed.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Jump Back In",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = VibeColors.TextPrimary,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(discoveryState.recentlyPlayed, key = { "recent_${it.id}" }) { track ->
+                            TrackSquareCard(
+                                track = track,
+                                isCurrent = track.id == currentTrackId,
+                                isPlaying = isPlaying,
+                                onClick = { onPlayTrack(track, discoveryState.recentlyPlayed) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Trending on Audius
+        if (discoveryState.trendingAudius.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Trending on Audius",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = VibeColors.TextPrimary,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(discoveryState.trendingAudius.take(12), key = { "trend_${it.id}" }) { track ->
+                            TrackSquareCard(
+                                track = track,
+                                isCurrent = track.id == currentTrackId,
+                                isPlaying = isPlaying,
+                                onClick = { onPlayTrack(track, discoveryState.trendingAudius) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Fresh Picks / On Repeat
+        val featuredList = if (mostPlayed.isNotEmpty()) mostPlayed else discoveryState.trendingAudius.drop(6)
+        if (featuredList.isNotEmpty()) {
+            item {
+                Text(
+                    text = if (mostPlayed.isNotEmpty()) "Vaulted Heavy Rotation" else "Fresh Vibes to Vault",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = VibeColors.TextPrimary,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+            items(featuredList.take(10), key = { "feat_${it.id}" }) { track ->
+                TrackRowItem(
+                    track = track,
+                    isCurrent = track.id == currentTrackId,
+                    isPlaying = isPlaying,
+                    isLiked = track.id in likedIds || track.isLiked,
+                    onClick = { onPlayTrack(track, featuredList) },
+                    onLikeClick = { onToggleLike(track) },
+                    onAddToPlaylistClick = { onAddToPlaylist(track) },
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmartMixCard(
+    mix: SmartMix,
+    onClick: () -> Unit
+) {
+    val accent = when {
+        mix.id.contains("video") -> VibeColors.YouTubeCrimson
+        mix.id.contains("audius") -> VibeColors.AudiusViolet
+        else -> VibeColors.Emerald
+    }
+    Column(
+        modifier = Modifier
+            .width(190.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        accent.copy(alpha = 0.30f),
+                        VibeColors.SurfaceCard
+                    )
+                )
+            )
+            .border(0.75.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "${mix.tracks.size} VIBES",
+                style = MaterialTheme.typography.labelSmall,
+                color = accent
+            )
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(accent),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = "Play mix",
+                    tint = Color.Black,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = mix.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = VibeColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = mix.subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = VibeColors.TextSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickPickTile(
+    track: Track,
+    isCurrent: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .height(56.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+        color = if (isCurrent) VibeColors.Emerald.copy(alpha = 0.22f) else VibeColors.SurfaceCard,
+        shape = RoundedCornerShape(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TrackArtwork(
+                url = track.artworkUrl,
+                source = track.source,
+                size = 56.dp,
+                cornerRadius = 0.dp
+            )
+            Text(
+                text = track.title,
+                color = if (isCurrent) VibeColors.EmeraldGlow else VibeColors.TextPrimary,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 10.dp)
+            )
+        }
+    }
+}

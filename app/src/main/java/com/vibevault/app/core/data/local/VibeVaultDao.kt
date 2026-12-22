@@ -6,6 +6,15 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
+data class PlaylistWithCountRow(
+    val id: Long,
+    val name: String,
+    val description: String,
+    val coverUrl: String?,
+    val updatedAt: Long,
+    val trackCount: Int
+)
+
 @Dao
 interface VibeVaultDao {
 
@@ -20,6 +29,9 @@ interface VibeVaultDao {
 
     @Query("SELECT * FROM tracks WHERE isLiked = 1 ORDER BY lastPlayedAt DESC, title ASC")
     fun observeLikedTracks(): Flow<List<TrackEntity>>
+
+    @Query("SELECT id FROM tracks WHERE isLiked = 1")
+    fun observeLikedTrackIds(): Flow<List<String>>
 
     @Query("SELECT * FROM tracks WHERE lastPlayedAt IS NOT NULL ORDER BY lastPlayedAt DESC LIMIT :limit")
     fun observeRecentlyPlayed(limit: Int = 30): Flow<List<TrackEntity>>
@@ -56,8 +68,20 @@ interface VibeVaultDao {
     @Query("DELETE FROM playlists WHERE id = :playlistId")
     suspend fun deletePlaylist(playlistId: Long)
 
-    @Query("SELECT * FROM playlists ORDER BY updatedAt DESC")
-    fun observePlaylists(): Flow<List<PlaylistEntity>>
+    @Query("UPDATE playlists SET updatedAt = :updatedAt WHERE id = :playlistId")
+    suspend fun touchPlaylist(playlistId: Long, updatedAt: Long = System.currentTimeMillis())
+
+    @Query(
+        """
+        SELECT p.id, p.name, p.description, p.coverUrl, p.updatedAt,
+               COUNT(pt.trackId) AS trackCount
+        FROM playlists p
+        LEFT JOIN playlist_tracks pt ON p.id = pt.playlistId
+        GROUP BY p.id
+        ORDER BY p.updatedAt DESC
+        """
+    )
+    fun observePlaylistsWithCount(): Flow<List<PlaylistWithCountRow>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun addTrackToPlaylist(ref: PlaylistTrackCrossRef)
@@ -98,4 +122,13 @@ interface VibeVaultDao {
         """
     )
     fun observeQueueTracks(): Flow<List<TrackEntity>>
+
+    @Query(
+        """
+        SELECT tracks.* FROM tracks
+        INNER JOIN queue_items ON tracks.id = queue_items.trackId
+        ORDER BY queue_items.position ASC
+        """
+    )
+    suspend fun getQueueTracksOnce(): List<TrackEntity>
 }
