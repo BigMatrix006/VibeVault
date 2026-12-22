@@ -64,7 +64,11 @@ class CopyLinkTest {
         assertTrue(nowPlaying.contains("if (shareableUrl != null) {"))
         assertTrue(nowPlaying.contains("CopyLinkIconButton("))
         val overlay = components.substringAfter("private fun FullScreenVideoOverlay(")
-        assertTrue(overlay.contains("shareableUrl != null && topBarHasRoomForCopyLink"))
+        assertTrue("Copy Link must always be in the top bar for shareable tracks (portrait + landscape)",
+            overlay.contains("if (shareableUrl != null) {"))
+        assertFalse("No width gate may hide Copy Link in portrait", overlay.contains("topBarHasRoomForCopyLink"))
+        assertFalse(components.contains("TOP_BAR_COPY_LINK_MIN_WIDTH"))
+        assertTrue(overlay.contains("Arrangement.spacedBy(6.dp)"))
         assertTrue(components.contains("// Top gradient bar"))
         assertTrue(components.contains("// Bottom gradient bar"))
 

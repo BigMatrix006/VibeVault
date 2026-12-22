@@ -114,7 +114,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -1224,9 +1223,6 @@ private fun PlaybackErrorRecoveryCard(
 
 private const val LINK_COPIED_BADGE_MS = 1800L
 
-/** Minimum overlay width (dp) that leaves room for a Copy Link button in the full-screen top bar. */
-private val TOP_BAR_COPY_LINK_MIN_WIDTH = 560.dp
-
 /** Writes [url] to the system clipboard as plain text labelled "VibeVault Track Link". */
 private fun copyTrackLinkToClipboard(context: Context, url: String): Boolean {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
@@ -1252,7 +1248,7 @@ private fun CopyLinkIconButton(
         shape = shape,
         color = VibeColors.OnyxDeep,
         modifier = modifier
-            .size(44.dp)
+            .size(40.dp)
             .border(
                 width = 0.85.dp,
                 brush = if (copied) VibeBrushes.motherOfPearlInlay(0.72f) else VibeBrushes.brushedPlatinumBorder(0.52f),
@@ -1399,11 +1395,9 @@ private fun FullScreenVideoOverlay(
         runCatching { context.startActivity(ytIntent) }
     }
 
-    // Copy Link: only for tracks with a real shareable URL (YouTube). In the top bar it appears only
-    // when the bar is wide enough (landscape / tablets) that the title keeps its room; on narrow
-    // portrait screens the Copy Link pill in the Video Quality sheet is one tap away instead.
+    // Copy Link: always shown in the top bar, in portrait and landscape, for tracks with a real
+    // shareable URL (YouTube). The title column (weight(1f), single-line ellipsis) absorbs the space.
     val shareableUrl = track.shareableUrl()
-    val topBarHasRoomForCopyLink = LocalConfiguration.current.screenWidthDp.dp >= TOP_BAR_COPY_LINK_MIN_WIDTH
     var linkCopiedTick by remember(track.id) { mutableIntStateOf(0) }
     var linkCopied by remember(track.id) { mutableStateOf(false) }
     LaunchedEffect(linkCopiedTick) {
@@ -1551,88 +1545,102 @@ private fun FullScreenVideoOverlay(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    if (immersive) {
-                        IconButton(onClick = {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (immersive) {
+                            IconButton(
+                                modifier = Modifier.size(40.dp),
+                            onClick = {
+                                bumpInteraction()
+                                controlsVisible = false
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Default.VisibilityOff,
+                                    contentDescription = "Hide controls",
+                                    tint = Color.White
+                                )
+                            }
+                        } else {
+                            IconButton(onClick = onEnterFullScreen, modifier = Modifier.size(40.dp)) {
+                                Icon(
+                                    imageVector = Icons.Default.Fullscreen,
+                                    contentDescription = "Full-screen video",
+                                    tint = Color.White
+                                )
+                            }
+                        }
+                        if (landscapeFillAvailable) {
+                            IconButton(
+                                modifier = Modifier.size(40.dp),
+                            onClick = {
+                                bumpInteraction()
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleLandscapeFill()
+                            }) {
+                                Icon(
+                                    imageVector = if (landscapeFillScreen) {
+                                        Icons.Default.FitScreen
+                                    } else {
+                                        Icons.Default.CropFree
+                                    },
+                                    contentDescription = if (landscapeFillScreen) {
+                                        "Fit video to 16:9"
+                                    } else {
+                                        "Fill screen edge-to-edge"
+                                    },
+                                    tint = if (landscapeFillScreen) VibeColors.EmeraldGlow else Color.White
+                                )
+                            }
+                        }
+                        IconButton(
+                                modifier = Modifier.size(40.dp),
+                            onClick = {
                             bumpInteraction()
-                            controlsVisible = false
+                            onToggleLandscape()
                         }) {
                             Icon(
-                                imageVector = Icons.Default.VisibilityOff,
-                                contentDescription = "Hide controls",
+                                imageVector = Icons.Default.ScreenRotation,
+                                contentDescription = if (landscapeRequested) {
+                                    "Rotate to portrait"
+                                } else {
+                                    "Rotate to landscape"
+                                },
+                                tint = if (landscapeRequested) VibeColors.EmeraldGlow else Color.White
+                            )
+                        }
+                        IconButton(
+                                modifier = Modifier.size(40.dp),
+                            onClick = {
+                            bumpInteraction()
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onToggleLike()
+                        }) {
+                            Icon(
+                                imageVector = if (isLiked) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
+                                contentDescription = "Like",
+                                tint = if (isLiked) VibeColors.Emerald else Color.White
+                            )
+                        }
+                        IconButton(
+                                modifier = Modifier.size(40.dp),
+                            onClick = {
+                            bumpInteraction()
+                            onSaveToVault()
+                        }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                                contentDescription = "Save to Vault",
                                 tint = Color.White
                             )
                         }
-                    } else {
-                        IconButton(onClick = onEnterFullScreen) {
-                            Icon(
-                                imageVector = Icons.Default.Fullscreen,
-                                contentDescription = "Full-screen video",
-                                tint = Color.White
+                        if (shareableUrl != null) {
+                            CopyLinkIconButton(
+                                copied = linkCopied,
+                                onClick = copyLink
                             )
                         }
-                    }
-                    if (landscapeFillAvailable) {
-                        IconButton(onClick = {
-                            bumpInteraction()
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleLandscapeFill()
-                        }) {
-                            Icon(
-                                imageVector = if (landscapeFillScreen) {
-                                    Icons.Default.FitScreen
-                                } else {
-                                    Icons.Default.CropFree
-                                },
-                                contentDescription = if (landscapeFillScreen) {
-                                    "Fit video to 16:9"
-                                } else {
-                                    "Fill screen edge-to-edge"
-                                },
-                                tint = if (landscapeFillScreen) VibeColors.EmeraldGlow else Color.White
-                            )
-                        }
-                    }
-                    IconButton(onClick = {
-                        bumpInteraction()
-                        onToggleLandscape()
-                    }) {
-                        Icon(
-                            imageVector = Icons.Default.ScreenRotation,
-                            contentDescription = if (landscapeRequested) {
-                                "Rotate to portrait"
-                            } else {
-                                "Rotate to landscape"
-                            },
-                            tint = if (landscapeRequested) VibeColors.EmeraldGlow else Color.White
-                        )
-                    }
-                    IconButton(onClick = {
-                        bumpInteraction()
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onToggleLike()
-                    }) {
-                        Icon(
-                            imageVector = if (isLiked) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
-                            contentDescription = "Like",
-                            tint = if (isLiked) VibeColors.Emerald else Color.White
-                        )
-                    }
-                    IconButton(onClick = {
-                        bumpInteraction()
-                        onSaveToVault()
-                    }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
-                            contentDescription = "Save to Vault",
-                            tint = Color.White
-                        )
-                    }
-                    if (shareableUrl != null && topBarHasRoomForCopyLink) {
-                        CopyLinkIconButton(
-                            copied = linkCopied,
-                            onClick = copyLink,
-                            modifier = Modifier.padding(start = 2.dp, end = 4.dp)
-                        )
                     }
                 }
                 // Subtle Brushed Platinum bottom hairline separating the header from the video.
