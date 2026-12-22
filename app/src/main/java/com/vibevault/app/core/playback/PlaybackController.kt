@@ -33,7 +33,10 @@ data class PlaybackTelemetry(
     val autoRetriesSucceeded: Int = 0,
     val lastErrorCode: String? = null,
     val lastBufferingDurationMs: Long? = null,
-    val preWarmedTrackIds: Set<String> = emptySet()
+    val preWarmedTrackIds: Set<String> = emptySet(),
+    val stallRecoveriesAttempted: Int = 0,
+    val stallRecoveriesSucceeded: Int = 0,
+    val sleepTimerTriggers: Int = 0
 )
 
 /**
@@ -47,8 +50,15 @@ class PlaybackController(
     private val bufferingTimeoutMs: Long = DEFAULT_BUFFERING_TIMEOUT_MS,
     private val autoRetryDelayMs: Long = DEFAULT_AUTO_RETRY_DELAY_MS,
     private val clock: () -> Long = { System.currentTimeMillis() },
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val stallRecoveryTimeoutMs: Long = DEFAULT_STALL_RECOVERY_TIMEOUT_MS,
+    private val sleepTimerTickMs: Long = DEFAULT_SLEEP_TIMER_TICK_MS,
+    private var onThumbnailPreload: ((String) -> Unit)? = null
 ) {
+    fun setThumbnailPreloader(preloader: ((String) -> Unit)?) {
+        onThumbnailPreload = preloader
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val _playbackState = MutableStateFlow(PlaybackState())
@@ -67,6 +77,10 @@ class PlaybackController(
     private var currentLoadStartedAtMs: Long? = null
     private var currentTrackAutoRetried: Boolean = false
     private var awaitingAutoRetrySuccess: Boolean = false
+    private var stallRecoveryJob: Job? = null
+    private var currentTrackStallRecovered: Boolean = false
+    private var awaitingStallRecoverySuccess: Boolean = false
+    private var sleepTimerJob: Job? = null
 
     @Volatile
     private var likedIdsCache: Set<String> = emptySet()
@@ -99,6 +113,13 @@ class PlaybackController(
             if (isPlaying || !isBuffering) {
                 bufferingTimeoutJob?.cancel()
                 bufferingTimeoutJob = null
+                stallRecoveryJob?.cancel()
+                stallRecoveryJob = null
+            }
+            if (isBuffering && !isPlaying) {
+                _playbackState.value.currentTrack?.let { current ->
+                    scheduleStallRecoveryWatchdog(current.id)
+                }
             }
             if (isPlaying) {
                 autoRetryJob?.cancel()
@@ -108,11 +129,14 @@ class PlaybackController(
                 currentLoadStartedAtMs = null
                 val retrySucceeded = awaitingAutoRetrySuccess
                 awaitingAutoRetrySuccess = false
-                if (bufferMs != null || retrySucceeded) {
+                val stallSucceeded = awaitingStallRecoverySuccess
+                awaitingStallRecoverySuccess = false
+                if (bufferMs != null || retrySucceeded || stallSucceeded) {
                     _telemetry.update { t ->
                         t.copy(
                             lastBufferingDurationMs = bufferMs ?: t.lastBufferingDurationMs,
-                            autoRetriesSucceeded = if (retrySucceeded) t.autoRetriesSucceeded + 1 else t.autoRetriesSucceeded
+                            autoRetriesSucceeded = if (retrySucceeded) t.autoRetriesSucceeded + 1 else t.autoRetriesSucceeded,
+                            stallRecoveriesSucceeded = if (stallSucceeded) t.stallRecoveriesSucceeded + 1 else t.stallRecoveriesSucceeded
                         )
                     }
                 }
@@ -138,6 +162,8 @@ class PlaybackController(
         onTrackEnded = {
             bufferingTimeoutJob?.cancel()
             bufferingTimeoutJob = null
+            stallRecoveryJob?.cancel()
+            stallRecoveryJob = null
             autoRetryJob?.cancel()
             autoRetryJob = null
             handleTrackEnded()
@@ -145,6 +171,8 @@ class PlaybackController(
         onError = { msg ->
             bufferingTimeoutJob?.cancel()
             bufferingTimeoutJob = null
+            stallRecoveryJob?.cancel()
+            stallRecoveryJob = null
             currentLoadStartedAtMs = null
             _playbackState.update {
                 it.copy(isPlaying = false, isBuffering = false, audioLevels = emptyList(), errorMessage = msg)
@@ -212,6 +240,8 @@ class PlaybackController(
         persistQueue(updated)
         if (index == q.currentIndex && nextIndex in updated.indices) {
             startTrackAtCurrentIndex()
+        } else {
+            preWarmUpcomingTracks()
         }
     }
 
@@ -329,8 +359,72 @@ class PlaybackController(
         }
         preWarmUpcomingTracks()
     }
+    fun setPlaybackSpeed(speed: Float) {
+        val normalized = normalizePlaybackSpeed(speed)
+        _playbackState.update { it.copy(playbackSpeed = normalized) }
+        youtubeBridge.setPlaybackSpeed(normalized)
+    }
+
+    fun setSleepTimerMinutes(minutes: Int?) {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        if (minutes == null || minutes <= 0) {
+            _playbackState.update {
+                it.copy(sleepTimerRemainingMs = null, sleepTimerEndOfTrack = false)
+            }
+            return
+        }
+        val totalMs = minutes * 60_000L
+        _playbackState.update {
+            it.copy(sleepTimerRemainingMs = totalMs, sleepTimerEndOfTrack = false)
+        }
+        sleepTimerJob = scope.launch {
+            var remaining = totalMs
+            while (remaining > 0L) {
+                val step = minOf(sleepTimerTickMs.coerceAtLeast(1L), remaining)
+                delay(step)
+                remaining -= step
+                if (remaining > 0L) {
+                    _playbackState.update { it.copy(sleepTimerRemainingMs = remaining) }
+                }
+            }
+            _playbackState.update {
+                it.copy(
+                    isPlaying = false,
+                    isBuffering = false,
+                    sleepTimerRemainingMs = null,
+                    sleepTimerEndOfTrack = false,
+                    audioLevels = emptyList()
+                )
+            }
+            _telemetry.update { it.copy(sleepTimerTriggers = it.sleepTimerTriggers + 1) }
+            youtubeBridge.pause()
+        }
+    }
+
+    fun setSleepTimerEndOfTrack() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        _playbackState.update {
+            it.copy(sleepTimerRemainingMs = null, sleepTimerEndOfTrack = true)
+        }
+    }
+
 
     private fun handleTrackEnded() {
+        if (_playbackState.value.sleepTimerEndOfTrack) {
+            _playbackState.update {
+                it.copy(
+                    isPlaying = false,
+                    isBuffering = false,
+                    sleepTimerEndOfTrack = false,
+                    audioLevels = emptyList()
+                )
+            }
+            _telemetry.update { it.copy(sleepTimerTriggers = it.sleepTimerTriggers + 1) }
+            youtubeBridge.pause()
+            return
+        }
         when (_playbackState.value.repeatMode) {
             RepeatMode.ONE -> startTrackAtCurrentIndex()
             RepeatMode.ALL, RepeatMode.OFF -> skipNext()
@@ -345,6 +439,8 @@ class PlaybackController(
         if (!isAutoRetry) {
             currentTrackAutoRetried = false
             awaitingAutoRetrySuccess = false
+            currentTrackStallRecovered = false
+            awaitingStallRecoverySuccess = false
             scope.launch { repository.recordPlay(track) }
         } else {
             awaitingAutoRetrySuccess = true
@@ -368,6 +464,7 @@ class PlaybackController(
         }
         youtubeBridge.loadVideo(track.externalId)
         scheduleBufferingWatchdog(track.id)
+        scheduleStallRecoveryWatchdog(track.id)
         if (!isAutoRetry) {
             preWarmUpcomingTracks()
         }
@@ -405,6 +502,11 @@ class PlaybackController(
         }
         if (upcomingIndices.isEmpty()) return
         val upcomingTracks = upcomingIndices.map { q.items[it] }
+        onThumbnailPreload?.let { preload ->
+            upcomingTracks.mapNotNull { it.artworkUrl?.takeIf(String::isNotBlank) }.forEach { url ->
+                runCatching { preload(url) }
+            }
+        }
 
         preWarmJob?.cancel()
         preWarmJob = scope.launch(ioDispatcher) {
@@ -426,6 +528,29 @@ class PlaybackController(
             _telemetry.update { t ->
                 val merged = (t.preWarmedTrackIds + upcomingTracks.map { it.id }).take(MAX_TELEMETRY_PREWARM_IDS).toSet()
                 t.copy(preWarmedTrackIds = merged)
+            }
+        }
+    }
+
+    private fun scheduleStallRecoveryWatchdog(trackId: String) {
+        if (stallRecoveryTimeoutMs <= 0L || currentTrackStallRecovered || !youtubeBridge.isReady) return
+        if (stallRecoveryJob?.isActive == true) return
+        stallRecoveryJob = scope.launch {
+            delay(stallRecoveryTimeoutMs)
+            val state = _playbackState.value
+            val current = state.currentTrack
+            if (current != null &&
+                current.id == trackId &&
+                state.isBuffering &&
+                !state.isPlaying &&
+                state.errorMessage == null &&
+                !currentTrackStallRecovered &&
+                youtubeBridge.isReady
+            ) {
+                currentTrackStallRecovered = true
+                awaitingStallRecoverySuccess = true
+                _telemetry.update { it.copy(stallRecoveriesAttempted = it.stallRecoveriesAttempted + 1) }
+                youtubeBridge.loadVideo(current.externalId, startPositionMs = state.positionMs)
             }
         }
     }
@@ -461,9 +586,16 @@ class PlaybackController(
     }
 
     companion object {
-        const val DEFAULT_BUFFERING_TIMEOUT_MS = 12_000L
+        const val DEFAULT_BUFFERING_TIMEOUT_MS = 15_000L
+        const val DEFAULT_STALL_RECOVERY_TIMEOUT_MS = 6_000L
         const val DEFAULT_AUTO_RETRY_DELAY_MS = 1_200L
+        const val DEFAULT_SLEEP_TIMER_TICK_MS = 1_000L
         const val PREWARM_LOOKAHEAD = 2
-        private const val MAX_TELEMETRY_PREWARM_IDS = 50
+        val SUPPORTED_PLAYBACK_SPEEDS = listOf(0.75f, 1.0f, 1.25f, 1.5f)
+        val SUPPORTED_SLEEP_TIMER_MINUTES = listOf(15, 30, 45, 60)
+        private const val MAX_TELEMETRY_PREWARM_IDS = 32
+
+        fun normalizePlaybackSpeed(speed: Float): Float =
+            SUPPORTED_PLAYBACK_SPEEDS.minBy { kotlin.math.abs(it - speed) }
     }
 }

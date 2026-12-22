@@ -22,6 +22,9 @@ data class PlaybackState(
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val audioLevels: List<Float> = emptyList(),
+    val playbackSpeed: Float = 1.0f,
+    val sleepTimerRemainingMs: Long? = null,
+    val sleepTimerEndOfTrack: Boolean = false,
     val errorMessage: String? = null
 )
 

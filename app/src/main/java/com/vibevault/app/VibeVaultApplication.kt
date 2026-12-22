@@ -2,7 +2,9 @@ package com.vibevault.app
 
 import android.app.Application
 import android.content.Context
+import coil.Coil
 import coil.ImageLoader
+import coil.request.ImageRequest
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
@@ -34,7 +36,15 @@ class AppContainer(context: Context) {
         }
     )
     val repository = OnlineMusicRepository(database.dao(), youtubeClient)
-    val playbackController = PlaybackController(repository)
+    val playbackController = PlaybackController(repository).apply {
+        setThumbnailPreloader { url ->
+            Coil.imageLoader(appContext).enqueue(
+                ImageRequest.Builder(appContext)
+                    .data(url)
+                    .build()
+            )
+        }
+    }
 }
 
 class VibeVaultApplication : Application(), ImageLoaderFactory {

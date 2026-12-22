@@ -20,8 +20,10 @@ class YouTubePlayerBridge(
 ) {
     private var player: YouTubePlayer? = null
     private var pendingVideoId: String? = null
+    private var pendingStartSeconds: Float = 0f
     private var currentVideoId: String? = null
     private var lastDurationMs: Long = 0L
+    private var desiredPlaybackRate: PlayerConstants.PlaybackRate = PlayerConstants.PlaybackRate.RATE_1
 
     val isReady: Boolean
         get() = player != null
@@ -29,10 +31,18 @@ class YouTubePlayerBridge(
     val listener = object : AbstractYouTubePlayerListener() {
         override fun onReady(youTubePlayer: YouTubePlayer) {
             player = youTubePlayer
+            if (desiredPlaybackRate != PlayerConstants.PlaybackRate.RATE_1) {
+                youTubePlayer.setPlaybackRate(desiredPlaybackRate)
+            }
             pendingVideoId?.let { vid ->
+                val startSec = pendingStartSeconds
                 pendingVideoId = null
+                pendingStartSeconds = 0f
                 currentVideoId = vid
-                youTubePlayer.loadVideo(vid, 0f)
+                youTubePlayer.loadVideo(vid, startSec)
+                if (desiredPlaybackRate != PlayerConstants.PlaybackRate.RATE_1) {
+                    youTubePlayer.setPlaybackRate(desiredPlaybackRate)
+                }
             }
         }
 
@@ -81,16 +91,30 @@ class YouTubePlayerBridge(
         }
     }
 
-    fun loadVideo(videoId: String) {
+    fun loadVideo(videoId: String, startPositionMs: Long = 0L) {
         currentVideoId = videoId
-        lastDurationMs = 0L
+        val startSeconds = (startPositionMs.coerceAtLeast(0L) / 1000f)
+        if (startPositionMs <= 0L) {
+            lastDurationMs = 0L
+        }
         val p = player
         if (p != null) {
             pendingVideoId = null
-            p.loadVideo(videoId, 0f)
+            pendingStartSeconds = 0f
+            p.loadVideo(videoId, startSeconds)
+            if (desiredPlaybackRate != PlayerConstants.PlaybackRate.RATE_1) {
+                p.setPlaybackRate(desiredPlaybackRate)
+            }
         } else {
             pendingVideoId = videoId
+            pendingStartSeconds = startSeconds
         }
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        val rate = playbackRateForSpeed(speed)
+        desiredPlaybackRate = rate
+        player?.setPlaybackRate(rate)
     }
 
     fun play() {
@@ -120,6 +144,13 @@ class YouTubePlayerBridge(
     }
 
     companion object {
+        fun playbackRateForSpeed(speed: Float): PlayerConstants.PlaybackRate = when {
+            speed <= 0.875f -> PlayerConstants.PlaybackRate.RATE_0_75
+            speed <= 1.125f -> PlayerConstants.PlaybackRate.RATE_1
+            speed <= 1.375f -> PlayerConstants.PlaybackRate.RATE_1_25
+            else -> PlayerConstants.PlaybackRate.RATE_1_5
+        }
+
         fun isTransientError(error: PlayerConstants.PlayerError): Boolean = when (error) {
             PlayerConstants.PlayerError.HTML_5_PLAYER,
             PlayerConstants.PlayerError.REQUEST_MISSING_HTTP_REFERER,
