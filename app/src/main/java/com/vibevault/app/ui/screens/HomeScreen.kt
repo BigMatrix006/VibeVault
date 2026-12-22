@@ -47,6 +47,7 @@ import com.vibevault.app.core.model.Track
 import com.vibevault.app.ui.components.TrackArtwork
 import com.vibevault.app.ui.components.TrackRowItem
 import com.vibevault.app.ui.components.TrackSquareCard
+import com.vibevault.app.ui.theme.VibeBrushes
 import com.vibevault.app.ui.theme.VibeColors
 import java.util.Calendar
 
@@ -82,9 +83,9 @@ fun HomeScreen(
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        VibeColors.Emerald.copy(alpha = 0.15f),
-                        VibeColors.ObsidianBg,
-                        VibeColors.ObsidianBg
+                        VibeColors.Emerald.copy(alpha = 0.16f),
+                        VibeColors.OnyxMid,
+                        VibeColors.OnyxDeep
                     )
                 )
             ),
@@ -103,8 +104,7 @@ fun HomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = greeting,
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = VibeColors.TextPrimary
+                        style = MaterialTheme.typography.headlineLarge.copy(brush = VibeBrushes.platinumTextBrush)
                     )
                     Text(
                         text = "VibeVault • Your Personal Vibe Sanctuary",
@@ -112,11 +112,19 @@ fun HomeScreen(
                         color = VibeColors.EmeraldGlow
                     )
                 }
-                IconButton(onClick = onRefresh) {
+                Surface(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .border(0.75.dp, VibeBrushes.brushedPlatinumBorder(0.35f), CircleShape)
+                        .clickable(onClick = onRefresh),
+                    shape = CircleShape,
+                    color = VibeColors.SmokedGlass
+                ) {
                     Icon(
                         imageVector = Icons.Default.Refresh,
                         contentDescription = "Refresh discovery",
-                        tint = VibeColors.TextSecondary
+                        tint = VibeColors.PlatinumMid,
+                        modifier = Modifier.padding(10.dp).size(18.dp)
                     )
                 }
             }
@@ -180,9 +188,10 @@ fun HomeScreen(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = 16.dp)
+                        .border(0.75.dp, VibeBrushes.brushedPlatinumBorder(0.32f), RoundedCornerShape(16.dp)),
                     shape = RoundedCornerShape(16.dp),
-                    color = VibeColors.SurfaceCard
+                    color = VibeColors.SmokedGlass
                 ) {
                     Column(
                         modifier = Modifier.padding(18.dp),
@@ -215,9 +224,10 @@ fun HomeScreen(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = 16.dp)
+                        .border(0.75.dp, VibeBrushes.brushedPlatinumBorder(0.32f), RoundedCornerShape(14.dp)),
                     shape = RoundedCornerShape(14.dp),
-                    color = VibeColors.SurfaceCard
+                    color = VibeColors.SmokedGlass
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -253,8 +263,7 @@ fun HomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = "Curated for Your Vault",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = VibeColors.TextPrimary,
+                        style = MaterialTheme.typography.titleLarge.copy(brush = VibeBrushes.platinumTextBrush),
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
                     LazyRow(
@@ -282,8 +291,7 @@ fun HomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = "Jump Back In",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = VibeColors.TextPrimary,
+                        style = MaterialTheme.typography.titleLarge.copy(brush = VibeBrushes.platinumTextBrush),
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
                     LazyRow(
@@ -309,8 +317,7 @@ fun HomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = "Trending on YouTube",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = VibeColors.TextPrimary,
+                        style = MaterialTheme.typography.titleLarge.copy(brush = VibeBrushes.platinumTextBrush),
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
                     LazyRow(
@@ -336,8 +343,7 @@ fun HomeScreen(
             item {
                 Text(
                     text = if (mostPlayed.isNotEmpty()) "Vaulted Heavy Rotation" else "Fresh Vibes to Vault",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = VibeColors.TextPrimary,
+                    style = MaterialTheme.typography.titleLarge.copy(brush = VibeBrushes.platinumTextBrush),
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
@@ -375,7 +381,7 @@ private fun SmartMixCard(
                 Brush.linearGradient(
                     listOf(
                         accent.copy(alpha = 0.30f),
-                        VibeColors.SurfaceCard
+                        VibeColors.SmokedGlass
                     )
                 )
             )
@@ -440,7 +446,7 @@ private fun QuickPickTile(
             .height(56.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick),
-        color = if (isCurrent) VibeColors.Emerald.copy(alpha = 0.22f) else VibeColors.SurfaceCard,
+        color = if (isCurrent) VibeColors.Emerald.copy(alpha = 0.22f) else VibeColors.SmokedGlass,
         shape = RoundedCornerShape(10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

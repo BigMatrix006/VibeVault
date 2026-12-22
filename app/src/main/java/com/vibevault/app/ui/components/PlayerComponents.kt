@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -70,6 +72,7 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -149,10 +152,12 @@ fun YouTubePlayerOverlay(
     onToggleLike: () -> Unit,
     onOpenQueue: () -> Unit,
     onAddToPlaylist: (Track) -> Unit,
+    onOpenSpeedAndSleepTimer: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val track = playbackState.currentTrack ?: return
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val isExpanded = displayMode.isExpanded
     val isFullScreenVideo = displayMode.isFullScreenVideo
@@ -237,7 +242,7 @@ fun YouTubePlayerOverlay(
             insets = stableInsets
         )
 
-        val animSpec = tween<Dp>(durationMillis = 380, easing = FastOutSlowInEasing)
+        val animSpec = spring<Dp>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
         val containerX by animateDpAsState(bounds.x, animSpec, label = "playerContainerX")
         val containerY by animateDpAsState(bounds.y, animSpec, label = "playerContainerY")
         val containerWidth by animateDpAsState(bounds.width, animSpec, label = "playerContainerWidth")
@@ -273,8 +278,14 @@ fun YouTubePlayerOverlay(
                     track = track,
                     playbackState = playbackState,
                     dynamicColor = dynamicColor,
-                    onExpand = onExpand,
-                    onTogglePlayPause = onTogglePlayPause,
+                    onExpand = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onExpand()
+                    },
+                    onTogglePlayPause = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onTogglePlayPause()
+                    },
                     onSkipNext = onSkipNext,
                     youtubeSlot = null
                 )
@@ -317,7 +328,14 @@ fun YouTubePlayerOverlay(
                 onSeekTo = onSeekTo,
                 onToggleLike = onToggleLike,
                 onOpenQueue = onOpenQueue,
-                onSaveToVault = { onAddToPlaylist(track) }
+                onSaveToVault = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onAddToPlaylist(track)
+                },
+                onOpenSpeedAndSleepTimer = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onOpenSpeedAndSleepTimer()
+                }
             )
         }
     }
@@ -1094,7 +1112,8 @@ private fun FullScreenVideoOverlay(
     onSeekTo: (Long) -> Unit,
     onToggleLike: () -> Unit,
     onOpenQueue: () -> Unit,
-    onSaveToVault: () -> Unit
+    onSaveToVault: () -> Unit,
+    onOpenSpeedAndSleepTimer: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -1467,7 +1486,24 @@ private fun FullScreenVideoOverlay(
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    // Secondary pill row: Save to Vault (left) and Up Next (right), never wrapping.
+                    // Secondary pill row: Save to Vault, Speed/Sleep Timer, and Up Next — single-line, zero wrapping.
+                    val speedSleepActive = kotlin.math.abs(playbackState.playbackSpeed - 1.0f) > 0.01f ||
+                        playbackState.sleepTimerEndOfTrack ||
+                        playbackState.sleepTimerRemainingMs != null
+                    val speedLabel = if (kotlin.math.abs(playbackState.playbackSpeed - 1.0f) < 0.01f) {
+                        "1×"
+                    } else {
+                        "${playbackState.playbackSpeed}×"
+                    }
+                    val speedSleepLabel = when {
+                        playbackState.sleepTimerEndOfTrack -> "$speedLabel • EOT"
+                        playbackState.sleepTimerRemainingMs != null && playbackState.sleepTimerRemainingMs > 0L -> {
+                            val mins = ((playbackState.sleepTimerRemainingMs + 59_999L) / 60_000L).coerceAtLeast(1L)
+                            "$speedLabel • ${mins}m"
+                        }
+                        else -> speedLabel
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1479,51 +1515,89 @@ private fun FullScreenVideoOverlay(
                                 onSaveToVault()
                             },
                             shape = RoundedCornerShape(20.dp),
-                            color = Color.White.copy(alpha = 0.16f)
+                            color = VibeColors.SmokedGlass.copy(alpha = 0.88f),
+                            modifier = Modifier.border(0.85.dp, VibeBrushes.motherOfPearlInlay(0.42f), RoundedCornerShape(20.dp))
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
                                     contentDescription = "Save to Vault",
                                     tint = VibeColors.EmeraldGlow,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(17.dp)
                                 )
                                 Text(
                                     text = "Save to Vault",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelLarge.copy(brush = VibeBrushes.motherOfPearlTextBrush),
                                     maxLines = 1,
-                                    softWrap = false
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
+
+                        Surface(
+                            onClick = {
+                                bumpInteraction()
+                                onOpenSpeedAndSleepTimer()
+                            },
+                            shape = RoundedCornerShape(20.dp),
+                            color = VibeColors.SmokedGlass.copy(alpha = 0.88f),
+                            modifier = Modifier.border(
+                                width = 0.8.dp,
+                                brush = if (speedSleepActive) VibeBrushes.motherOfPearlInlay(0.55f) else VibeBrushes.brushedPlatinumBorder(0.38f),
+                                shape = RoundedCornerShape(20.dp)
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Speed,
+                                    contentDescription = "Playback speed and sleep timer",
+                                    tint = if (speedSleepActive) VibeColors.EmeraldGlow else VibeColors.PlatinumMid,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = speedSleepLabel,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        brush = if (speedSleepActive) VibeBrushes.emeraldPlatinumTextBrush else VibeBrushes.platinumTextBrush
+                                    ),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
                         Surface(
                             onClick = onOpenQueue,
                             shape = RoundedCornerShape(20.dp),
-                            color = VibeColors.SmokedGlass.copy(alpha = 0.86f),
+                            color = VibeColors.SmokedGlass.copy(alpha = 0.88f),
                             modifier = Modifier.border(0.75.dp, VibeBrushes.brushedPlatinumBorder(0.42f), RoundedCornerShape(20.dp))
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.QueueMusic,
                                     contentDescription = "Up Next",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
+                                    tint = VibeColors.PlatinumBright,
+                                    modifier = Modifier.size(17.dp)
                                 )
                                 Text(
                                     text = "Up Next",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelLarge.copy(brush = VibeBrushes.platinumTextBrush),
                                     maxLines = 1,
-                                    softWrap = false
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }

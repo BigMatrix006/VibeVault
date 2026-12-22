@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,6 +26,8 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -208,6 +212,137 @@ fun AddToPlaylistSheet(
                 }
             }
             Spacer(modifier = Modifier.height(4.dp))
+        }
+    }
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun SpeedAndSleepTimerSheet(
+    playbackSpeed: Float,
+    sleepTimerRemainingMs: Long?,
+    sleepTimerEndOfTrack: Boolean,
+    onSelectSpeed: (Float) -> Unit,
+    onSelectSleepMinutes: (Int?) -> Unit,
+    onSelectEndOfTrack: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val speedOptions = listOf(0.75f, 1.0f, 1.25f, 1.5f)
+    val timerOptions = listOf(15, 30, 45, 60)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = VibeColors.OnyxMid,
+        contentColor = VibeColors.PlatinumBright
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(
+                text = "Playback Speed & Sleep Timer",
+                style = MaterialTheme.typography.titleLarge.copy(brush = VibeBrushes.platinumTextBrush),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Playback Speed",
+                    style = MaterialTheme.typography.titleMedium.copy(brush = VibeBrushes.motherOfPearlTextBrush)
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    speedOptions.forEach { speed ->
+                        val selected = kotlin.math.abs(playbackSpeed - speed) < 0.01f
+                        val label = if (speed == 1.0f) "1×" else "${speed}×"
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectSpeed(speed) },
+                            label = {
+                                Text(
+                                    text = label,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = VibeColors.SmokedGlass,
+                                labelColor = VibeColors.PlatinumMid,
+                                selectedContainerColor = VibeColors.Emerald,
+                                selectedLabelColor = Color.Black
+                            )
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = VibeColors.PlatinumSlate.copy(alpha = 0.25f))
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val timerStatus = when {
+                    sleepTimerEndOfTrack -> "Sleep Timer • Ends after current track"
+                    sleepTimerRemainingMs != null && sleepTimerRemainingMs > 0L -> {
+                        val mins = ((sleepTimerRemainingMs + 59_999L) / 60_000L).coerceAtLeast(1L)
+                        "Sleep Timer • ${mins}m left"
+                    }
+                    else -> "Sleep Timer • Off"
+                }
+                Text(
+                    text = timerStatus,
+                    style = MaterialTheme.typography.titleMedium.copy(brush = VibeBrushes.motherOfPearlTextBrush),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = !sleepTimerEndOfTrack && sleepTimerRemainingMs == null,
+                        onClick = { onSelectSleepMinutes(null) },
+                        label = { Text("Off", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = VibeColors.SmokedGlass,
+                            labelColor = VibeColors.PlatinumMid,
+                            selectedContainerColor = VibeColors.Emerald,
+                            selectedLabelColor = Color.Black
+                        )
+                    )
+                    timerOptions.forEach { mins ->
+                        val activeMins = sleepTimerRemainingMs?.let { ((it + 59_999L) / 60_000L).toInt() }
+                        FilterChip(
+                            selected = !sleepTimerEndOfTrack && activeMins == mins,
+                            onClick = { onSelectSleepMinutes(mins) },
+                            label = { Text("${mins}m", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = VibeColors.SmokedGlass,
+                                labelColor = VibeColors.PlatinumMid,
+                                selectedContainerColor = VibeColors.Emerald,
+                                selectedLabelColor = Color.Black
+                            )
+                        )
+                    }
+                    FilterChip(
+                        selected = sleepTimerEndOfTrack,
+                        onClick = onSelectEndOfTrack,
+                        label = { Text("End of Track", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = VibeColors.SmokedGlass,
+                            labelColor = VibeColors.PlatinumMid,
+                            selectedContainerColor = VibeColors.Emerald,
+                            selectedLabelColor = Color.Black
+                        )
+                    )
+                }
+            }
         }
     }
 }

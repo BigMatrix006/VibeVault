@@ -1,7 +1,11 @@
 package com.vibevault.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -43,9 +47,11 @@ import com.vibevault.app.core.playback.PlayerDisplayMode
 import com.vibevault.app.core.playback.PlayerDisplayModeTransitions
 import com.vibevault.app.ui.components.YouTubePlayerOverlay
 import com.vibevault.app.ui.components.QueueBottomSheet
+import com.vibevault.app.ui.components.SpeedAndSleepTimerSheet
 import com.vibevault.app.ui.screens.HomeScreen
 import com.vibevault.app.ui.screens.LibraryScreen
 import com.vibevault.app.ui.screens.SearchScreen
+import com.vibevault.app.ui.theme.VibeBrushes
 import com.vibevault.app.ui.theme.VibeColors
 import com.vibevault.app.ui.theme.rememberDynamicTrackColor
 import kotlinx.coroutines.delay
@@ -69,6 +75,7 @@ fun VibeVaultApp(container: AppContainer) {
     var playerDisplayMode by remember { mutableStateOf(PlayerDisplayMode.MINI) }
     val isPlayerExpanded = playerDisplayMode.isExpanded
     var showQueueSheet by remember { mutableStateOf(false) }
+    var showSpeedSleepSheet by remember { mutableStateOf(false) }
     var trackForPlaylist by remember { mutableStateOf<Track?>(null) }
     var selectedPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
 
@@ -208,13 +215,20 @@ fun VibeVaultApp(container: AppContainer) {
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
-            containerColor = VibeColors.ObsidianBg,
+            containerColor = VibeColors.OnyxDeep,
             bottomBar = {
                 if (!isPlayerExpanded) {
-                    NavigationBar(
-                        containerColor = VibeColors.SurfaceLow,
-                        contentColor = VibeColors.TextPrimary
-                    ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(0.75.dp)
+                                .background(VibeBrushes.brushedPlatinumBorder(0.32f))
+                        )
+                        NavigationBar(
+                            containerColor = VibeColors.OnyxMid,
+                            contentColor = VibeColors.PlatinumBright
+                        ) {
                         NavigationBarItem(
                             selected = selectedTab == 0,
                             onClick = { selectedTab = 0 },
@@ -254,6 +268,7 @@ fun VibeVaultApp(container: AppContainer) {
                                 indicatorColor = VibeColors.Emerald.copy(alpha = 0.16f)
                             )
                         )
+                        }
                     }
                 }
             }
@@ -382,11 +397,29 @@ fun VibeVaultApp(container: AppContainer) {
                     }
                     showQueueSheet = true
                 },
-                onAddToPlaylist = { trackForPlaylist = it }
+                onAddToPlaylist = { trackForPlaylist = it },
+                onOpenSpeedAndSleepTimer = {
+                    if (playerDisplayMode.isFullScreenVideo) {
+                        playerDisplayMode = PlayerDisplayModeTransitions.onOpenQueueFromFullScreen()
+                    }
+                    showSpeedSleepSheet = true
+                }
             )
         }
 
 
+
+        if (showSpeedSleepSheet) {
+            SpeedAndSleepTimerSheet(
+                playbackSpeed = playbackState.playbackSpeed,
+                sleepTimerRemainingMs = playbackState.sleepTimerRemainingMs,
+                sleepTimerEndOfTrack = playbackState.sleepTimerEndOfTrack,
+                onSelectSpeed = { container.playbackController.setPlaybackSpeed(it) },
+                onSelectSleepMinutes = { container.playbackController.setSleepTimerMinutes(it) },
+                onSelectEndOfTrack = { container.playbackController.setSleepTimerEndOfTrack() },
+                onDismiss = { showSpeedSleepSheet = false }
+            )
+        }
 
         if (showQueueSheet) {
             QueueBottomSheet(
