@@ -33,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -256,7 +257,7 @@ fun TrackRowItem(
             }
 
             if (onLikeClick != null) {
-                IconButton(onClick = onLikeClick, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onLikeClick, modifier = Modifier.minimumInteractiveComponentSize().size(36.dp)) {
                     Icon(
                         imageVector = if (isLiked) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
                         contentDescription = "Like",
@@ -266,7 +267,7 @@ fun TrackRowItem(
                 }
             }
             if (onAddToPlaylistClick != null) {
-                IconButton(onClick = onAddToPlaylistClick, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onAddToPlaylistClick, modifier = Modifier.minimumInteractiveComponentSize().size(36.dp)) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
                         contentDescription = "Add to playlist",

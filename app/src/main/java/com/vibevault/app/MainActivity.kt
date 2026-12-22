@@ -21,6 +21,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        // Release native offline playback resources when the app task is really finishing
+        // (never on configuration-driven recreation, so playback survives rotation).
+        if (isFinishing) {
+            runCatching { (application as VibeVaultApplication).container.playbackController.release() }
+        }
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(

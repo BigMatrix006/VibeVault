@@ -68,6 +68,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -338,7 +339,7 @@ fun LibraryScreen(
                             )
                             IconButton(
                                 onClick = { onRemoveTrackFromPlaylist(selectedPlaylist.id, track.id) },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.minimumInteractiveComponentSize().size(36.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.RemoveCircleOutline,
@@ -882,7 +883,7 @@ private fun VaultInlineFilterField(
         },
         trailingIcon = {
             if (query.isNotEmpty()) {
-                IconButton(onClick = { onQueryChange("") }) {
+                IconButton(onClick = { onQueryChange("") }, modifier = Modifier.minimumInteractiveComponentSize()) {
                     Icon(Icons.Default.Close, contentDescription = "Clear filter", tint = VibeColors.TextSecondary, modifier = Modifier.size(18.dp))
                 }
             }
@@ -1233,7 +1234,7 @@ private fun OfflineTrackRow(
                 }
             }
 
-            IconButton(onClick = onAddToQueue) {
+            IconButton(onClick = onAddToQueue, modifier = Modifier.minimumInteractiveComponentSize()) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.QueueMusic,
                     contentDescription = "Add to Queue",
@@ -1241,7 +1242,7 @@ private fun OfflineTrackRow(
                     modifier = Modifier.size(20.dp)
                 )
             }
-            IconButton(onClick = onDelete) {
+            IconButton(onClick = onDelete, modifier = Modifier.minimumInteractiveComponentSize()) {
                 Icon(
                     imageVector = Icons.Default.DeleteOutline,
                     contentDescription = "Delete Offline File",

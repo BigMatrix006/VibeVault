@@ -26,8 +26,8 @@ if [[ -n "$AAPT2" ]]; then
   BADGING="$("$AAPT2" dump badging "$APK_PATH")"
   echo "$BADGING" | grep -q "package: name='com.vibevault.app'" || { echo "[FAIL] Wrong package name"; exit 1; }
   echo "$BADGING" | grep -qE "(minSdkVersion|sdkVersion):'26'" || { echo "[FAIL] Expected minSdk 26"; exit 1; }
-  echo "$BADGING" | grep -q "targetSdkVersion:'34'" || { echo "[FAIL] Expected targetSdk 34"; exit 1; }
-  echo "[PASS] APK metadata verified (com.vibevault.app, minSdk=26, targetSdk=34)"
+  echo "$BADGING" | grep -q "targetSdkVersion:'35'" || { echo "[FAIL] Expected targetSdk 35"; exit 1; }
+  echo "[PASS] APK metadata verified (com.vibevault.app, minSdk=26, targetSdk=35)"
 
   for perm in READ_MEDIA_AUDIO READ_EXTERNAL_STORAGE WRITE_EXTERNAL_STORAGE MANAGE_EXTERNAL_STORAGE FOREGROUND_SERVICE_MEDIA_PLAYBACK; do
     if echo "$BADGING" | grep -q "android.permission.$perm"; then

@@ -105,7 +105,7 @@ class GradleAndProjectConfigTest {
     fun appBuild_targetsExpectedSdkAndJava17() {
         assertTrue(Regex("""compileSdk\s*=\s*3[456]""").containsMatchIn(appGradle))
         assertTrue(Regex("""minSdk\s*=\s*26""").containsMatchIn(appGradle))
-        assertTrue(Regex("""targetSdk\s*=\s*34""").containsMatchIn(appGradle))
+        assertTrue(Regex("""targetSdk\s*=\s*35""").containsMatchIn(appGradle))
         assertTrue(appGradle.contains("applicationId = \"com.vibevault.app\""))
         assertTrue(appGradle.contains("JavaVersion.VERSION_17"))
         assertTrue(appGradle.contains("jvmTarget = \"17\""))

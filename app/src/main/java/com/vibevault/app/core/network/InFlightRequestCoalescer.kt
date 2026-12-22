@@ -5,6 +5,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Deduplicates concurrent identical requests: while a request for [K] is in flight,
@@ -20,6 +21,11 @@ class InFlightRequestCoalescer<K : Any, V> {
 
     /** Number of keys currently executing (useful for tests and diagnostics). */
     val activeCount: Int get() = inFlight.size
+
+    private val waiting = AtomicInteger()
+
+    /** Number of callers currently parked waiting for an in-flight leader (diagnostics and deterministic tests). */
+    val waiterCount: Int get() = waiting.get()
 
     suspend fun run(key: K, block: suspend () -> V): V {
         while (true) {
@@ -37,11 +43,14 @@ class InFlightRequestCoalescer<K : Any, V> {
                     inFlight.remove(key, mine)
                 }
             }
+            waiting.incrementAndGet()
             try {
                 return existing.await()
             } catch (e: CancellationException) {
                 // Either this waiter was cancelled (rethrows) or the leader was (loop and retry).
                 currentCoroutineContext().ensureActive()
+            } finally {
+                waiting.decrementAndGet()
             }
         }
     }

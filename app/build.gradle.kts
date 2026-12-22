@@ -23,7 +23,7 @@ android {
     defaultConfig {
         applicationId = "com.vibevault.app"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 35
         versionCode = 3
         versionName = "0.2.1"
 
@@ -56,6 +56,10 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = false
+        renderScript = false
+        shaders = false
+        resValues = false
     }
 
     packaging {

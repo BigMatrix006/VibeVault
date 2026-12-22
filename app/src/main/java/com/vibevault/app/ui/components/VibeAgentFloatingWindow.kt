@@ -48,6 +48,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -89,6 +90,7 @@ fun VibeAgentOrb(
 ) {
     Box(
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .size(50.dp)
             .shadow(12.dp, CircleShape, ambientColor = VibeColors.Emerald, spotColor = VibeColors.EmeraldGlow)
             .clip(CircleShape)
@@ -107,6 +109,7 @@ fun VibeAgentOrb(
     ) {
         Box(
             modifier = Modifier
+                .minimumInteractiveComponentSize()
                 .size(40.dp)
                 .clip(CircleShape)
                 .background(VibeColors.Emerald.copy(alpha = 0.14f))
@@ -232,6 +235,7 @@ fun VibeAgentFloatingWindow(
                         AgentPill(label = region.pillLabel, onClick = { onQuickAction("top hits") })
                         Box(
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .size(30.dp)
                                 .clip(CircleShape)
                                 .clickable(onClick = onClose),

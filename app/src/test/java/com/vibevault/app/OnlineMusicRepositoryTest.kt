@@ -351,15 +351,18 @@ class OnlineMusicRepositoryTest {
 
     @Test
     fun playlistMutations_touchUpdatedAt() = runBlocking {
+        // Deterministic: no wall-clock sleeps. touchPlaylist stamps updatedAt, so it must never go
+        // backwards across mutations and must stay at or after the playlist creation timestamp.
         val id = repo.createPlaylist("A")
         val created = dao.playlistSnapshot()[id]!!.updatedAt
-        Thread.sleep(3)
         repo.addTrackToPlaylist(id, track("1"))
         val afterAdd = dao.playlistSnapshot()[id]!!.updatedAt
         assertTrue(afterAdd >= created)
-        Thread.sleep(3)
+        assertEquals(listOf("yt:1"), repo.observePlaylistTracks(id).first().map { it.id })
         repo.removeTrackFromPlaylist(id, "yt:1")
-        assertTrue(dao.playlistSnapshot()[id]!!.updatedAt >= afterAdd)
+        val afterRemove = dao.playlistSnapshot()[id]!!.updatedAt
+        assertTrue(afterRemove >= afterAdd)
+        assertTrue(repo.observePlaylistTracks(id).first().isEmpty())
     }
 
     // ---------- Queue persistence ----------

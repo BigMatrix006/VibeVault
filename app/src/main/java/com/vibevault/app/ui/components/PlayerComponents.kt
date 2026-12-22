@@ -97,6 +97,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -675,7 +676,7 @@ private fun CompliantYouTubeMiniPlayer(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         SourceBadge(source = TrackSource.YOUTUBE)
-                        IconButton(onClick = onExpand, modifier = Modifier.size(28.dp)) {
+                        IconButton(onClick = onExpand, modifier = Modifier.minimumInteractiveComponentSize().size(28.dp)) {
                             Icon(
                                 imageVector = Icons.Default.OpenInFull,
                                 contentDescription = "Expand player",
@@ -708,6 +709,7 @@ private fun CompliantYouTubeMiniPlayer(
                     IconButton(
                         onClick = onTogglePlayPause,
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .size(42.dp)
                             .clip(CircleShape)
                             .background(VibeColors.Emerald)
@@ -723,7 +725,7 @@ private fun CompliantYouTubeMiniPlayer(
                                 imageVector = if (playbackState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                 contentDescription = "Play/Pause",
                                 tint = Color.Black,
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.minimumInteractiveComponentSize().size(24.dp)
                             )
                         }
                     }
@@ -765,11 +767,16 @@ private fun FullScreenNowPlaying(
     var isDraggingSlider by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
 
+    // Deferred position provider: positionMs is read lazily where it is consumed (slider / time label)
+    // instead of eagerly in the composable body on every progress tick.
+    val positionMsProvider: () -> Long = { playbackState.positionMs }
     val durationMs = playbackState.durationMs.coerceAtLeast(1L)
-    val sliderValue = if (isDraggingSlider) {
-        dragFraction
-    } else {
-        (playbackState.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    val sliderValue: () -> Float = {
+        if (isDraggingSlider) {
+            dragFraction
+        } else {
+            (positionMsProvider().toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+        }
     }
 
     // Copy Link (only for tracks with a real shareable URL, i.e. YouTube tracks).
@@ -830,7 +837,7 @@ private fun FullScreenNowPlaying(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onCollapse) {
+                IconButton(onClick = onCollapse, modifier = Modifier.minimumInteractiveComponentSize()) {
                     Icon(
                         imageVector = Icons.Default.KeyboardArrowDown,
                         contentDescription = "Minimize",
@@ -844,7 +851,7 @@ private fun FullScreenNowPlaying(
                         style = MaterialTheme.typography.labelSmall,
                         color = VibeColors.TextSecondary
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(Dp(2f)))
                     SourceBadge(source = track.source)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -905,7 +912,10 @@ private fun FullScreenNowPlaying(
                             Text(
                                 text = "Full Screen",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = VibeColors.TextPrimary
+                                color = VibeColors.TextPrimary,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -1006,7 +1016,7 @@ private fun FullScreenNowPlaying(
             // Interactive Seek Bar
             Column(modifier = Modifier.fillMaxWidth()) {
                 Slider(
-                    value = sliderValue,
+                    value = sliderValue(),
                     onValueChange = {
                         isDraggingSlider = true
                         dragFraction = it
@@ -1026,7 +1036,7 @@ private fun FullScreenNowPlaying(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    val displayedPos = if (isDraggingSlider) (dragFraction * durationMs).toLong() else playbackState.positionMs
+                    val displayedPos = if (isDraggingSlider) (dragFraction * durationMs).toLong() else positionMsProvider()
                     Text(
                         text = formatDurationMs(displayedPos),
                         style = MaterialTheme.typography.labelSmall,
@@ -1082,7 +1092,7 @@ private fun FullScreenNowPlaying(
                                 imageVector = if (playbackState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                 contentDescription = "Play/Pause",
                                 tint = Color.Black,
-                                modifier = Modifier.size(38.dp)
+                                modifier = Modifier.minimumInteractiveComponentSize().size(38.dp)
                             )
                         }
                     }
@@ -1092,7 +1102,7 @@ private fun FullScreenNowPlaying(
                         imageVector = Icons.Default.SkipNext,
                         contentDescription = "Next",
                         tint = VibeColors.TextPrimary,
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.minimumInteractiveComponentSize().size(34.dp)
                     )
                 }
                 IconButton(onClick = onCycleRepeat) {
@@ -1317,6 +1327,7 @@ private fun CopyLinkIconButton(
         shape = shape,
         color = VibeColors.OnyxDeep,
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .size(40.dp)
             .border(
                 width = 0.85.dp,
@@ -1452,11 +1463,16 @@ private fun FullScreenVideoOverlay(
         }
     }
 
+    // Deferred position provider: positionMs is read lazily where it is consumed (slider / time label)
+    // instead of eagerly in the composable body on every progress tick.
+    val positionMsProvider: () -> Long = { playbackState.positionMs }
     val durationMs = playbackState.durationMs.coerceAtLeast(1L)
-    val sliderValue = if (isDraggingSlider) {
-        dragFraction
-    } else {
-        (playbackState.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    val sliderValue: () -> Float = {
+        if (isDraggingSlider) {
+            dragFraction
+        } else {
+            (positionMsProvider().toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+        }
     }
     val openInYouTube: () -> Unit = {
         val ytIntent = Intent(
@@ -1577,12 +1593,12 @@ private fun FullScreenVideoOverlay(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (immersive) {
-                        IconButton(onClick = onExitFullScreen) {
+                        IconButton(onClick = onExitFullScreen, modifier = Modifier.minimumInteractiveComponentSize()) {
                             Icon(
                                 imageVector = Icons.Default.FullscreenExit,
                                 contentDescription = "Exit full screen",
                                 tint = Color.White,
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.minimumInteractiveComponentSize().size(28.dp)
                             )
                         }
                     } else {
@@ -1622,7 +1638,7 @@ private fun FullScreenVideoOverlay(
                     ) {
                         if (immersive) {
                             IconButton(
-                                modifier = Modifier.size(40.dp),
+                                modifier = Modifier.minimumInteractiveComponentSize().size(40.dp),
                             onClick = {
                                 bumpInteraction()
                                 controlsVisible = false
@@ -1634,7 +1650,7 @@ private fun FullScreenVideoOverlay(
                                 )
                             }
                         } else {
-                            IconButton(onClick = onEnterFullScreen, modifier = Modifier.size(40.dp)) {
+                            IconButton(onClick = onEnterFullScreen, modifier = Modifier.minimumInteractiveComponentSize().size(40.dp)) {
                                 Icon(
                                     imageVector = Icons.Default.Fullscreen,
                                     contentDescription = "Full-screen video",
@@ -1644,7 +1660,7 @@ private fun FullScreenVideoOverlay(
                         }
                         if (landscapeFillAvailable) {
                             IconButton(
-                                modifier = Modifier.size(40.dp),
+                                modifier = Modifier.minimumInteractiveComponentSize().size(40.dp),
                             onClick = {
                                 bumpInteraction()
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1666,7 +1682,7 @@ private fun FullScreenVideoOverlay(
                             }
                         }
                         IconButton(
-                                modifier = Modifier.size(40.dp),
+                                modifier = Modifier.minimumInteractiveComponentSize().size(40.dp),
                             onClick = {
                             bumpInteraction()
                             onToggleLandscape()
@@ -1682,7 +1698,7 @@ private fun FullScreenVideoOverlay(
                             )
                         }
                         IconButton(
-                                modifier = Modifier.size(40.dp),
+                                modifier = Modifier.minimumInteractiveComponentSize().size(40.dp),
                             onClick = {
                             bumpInteraction()
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1695,7 +1711,7 @@ private fun FullScreenVideoOverlay(
                             )
                         }
                         IconButton(
-                                modifier = Modifier.size(40.dp),
+                                modifier = Modifier.minimumInteractiveComponentSize().size(40.dp),
                             onClick = {
                             bumpInteraction()
                             onSaveToVault()
@@ -1749,7 +1765,7 @@ private fun FullScreenVideoOverlay(
                     val displayedPos = if (isDraggingSlider) {
                         (dragFraction * durationMs).toLong()
                     } else {
-                        playbackState.positionMs
+                        positionMsProvider()
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1779,7 +1795,7 @@ private fun FullScreenVideoOverlay(
                     }
                     }
                     Slider(
-                        value = sliderValue,
+                        value = sliderValue(),
                         onValueChange = {
                             bumpInteraction()
                             isDraggingSlider = true
@@ -1848,7 +1864,7 @@ private fun FullScreenVideoOverlay(
                                         imageVector = if (playbackState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                         contentDescription = "Play/Pause",
                                         tint = Color.Black,
-                                        modifier = Modifier.size(34.dp)
+                                        modifier = Modifier.minimumInteractiveComponentSize().size(34.dp)
                                     )
                                 }
                             }
@@ -1861,7 +1877,7 @@ private fun FullScreenVideoOverlay(
                                 imageVector = Icons.Default.SkipNext,
                                 contentDescription = "Next",
                                 tint = Color.White,
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier.minimumInteractiveComponentSize().size(32.dp)
                             )
                         }
                         IconButton(onClick = {

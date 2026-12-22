@@ -901,6 +901,15 @@ class PlaybackController(
         }
     }
 
+    /**
+     * Lifecycle teardown hook (called by MainActivity when the task is finishing).
+     * Releases the native offline MediaPlayer held by [offlineBridge]; the bridge lazily creates a
+     * fresh MediaPlayer on the next offline load, so playback keeps working if the process survives.
+     */
+    fun release() {
+        runCatching { offlineBridge.release() }
+    }
+
     companion object {
         const val DEFAULT_BUFFERING_TIMEOUT_MS = 15_000L
         const val DEFAULT_STALL_RECOVERY_TIMEOUT_MS = 6_000L

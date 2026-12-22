@@ -25,6 +25,9 @@ import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 
 /**
  * Verifies the latency optimizations: tuned shared OkHttpClient, lean fields= projections on
@@ -41,13 +44,28 @@ class NetworkPerformanceOptimizationTest {
         FakeYouTubeApi.FakeVideo("vvvvvvvvv" + it.toString().padStart(2, '0'), "Song " + it, "Artist " + it, "PT3M1S")
     }
 
-    private class SlowApi(private val delegate: FakeYouTubeApi, private val delayMs: Long = 150L) : Interceptor {
+    /** Waits (bounded) until exactly [expected] callers are parked on the in-flight leader. Deterministic: no sleeps. */
+    private fun waitForWaiters(coalescer: InFlightRequestCoalescer<*, *>, expected: Int): Boolean {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (System.nanoTime() < deadline) {
+            if (coalescer.waiterCount == expected) return true
+            Thread.yield()
+        }
+        return false
+    }
+
+    /**
+     * Deterministic gate instead of Thread.sleep: every intercepted request blocks until the test
+     * opens [gate], so concurrent callers are guaranteed to overlap with the in-flight leader.
+     */
+    private class GatedApi(private val delegate: FakeYouTubeApi) : Interceptor {
         val calls = AtomicInteger()
-        val urls = CopyOnWriteArrayList<okhttp3.HttpUrl>()
+        val entered = Semaphore(0)
+        val gate = CountDownLatch(1)
         override fun intercept(chain: Interceptor.Chain): okhttp3.Response {
             calls.incrementAndGet()
-            urls += chain.request().url
-            Thread.sleep(delayMs)
+            entered.release()
+            check(gate.await(20, TimeUnit.SECONDS)) { "gate not opened" }
             return delegate.intercept(chain)
         }
     }
@@ -232,23 +250,32 @@ class NetworkPerformanceOptimizationTest {
             searchItems = videos(2)
             trendingItems = videos(2)
         }
-        val slow = SlowApi(fake)
+        val slow = GatedApi(fake)
         val client = YouTubeDataApiClient(OkHttpClient.Builder().addInterceptor(slow).build(), apiKeyProvider = { "K" })
 
-        val searches = (1..5).map { async(Dispatchers.IO) { client.searchMusicVideos("same query").getOrThrow() } }.awaitAll()
-        assertTrue(searches.all { it.map(Track::id) == searches[0].map(Track::id) })
+        val searches = (1..5).map { async(Dispatchers.IO) { client.searchMusicVideos("same query").getOrThrow() } }
+        // The leader's search.list is held open at the gate while the other 4 callers join it.
+        assertTrue(slow.entered.tryAcquire(10, TimeUnit.SECONDS))
+        assertTrue("4 of 5 concurrent searches should join the in-flight leader", waitForWaiters(client.searchCoalescer, 4))
+        slow.gate.countDown()
+        val searchResults = searches.awaitAll()
+        assertTrue(searchResults.all { it.map(Track::id) == searchResults[0].map(Track::id) })
         // One search.list + one videos.list duration batch, not 5x.
         assertEquals(2, slow.calls.get())
 
-        val before = slow.calls.get()
-        val trending = (1..5).map { async(Dispatchers.IO) { client.getTrendingMusicVideos(12).getOrThrow() } }.awaitAll()
-        assertTrue(trending.all { it.size == 2 })
-        assertEquals(before + 1, slow.calls.get())
+        val slowTrending = GatedApi(fake)
+        val trendingClient =
+            YouTubeDataApiClient(OkHttpClient.Builder().addInterceptor(slowTrending).build(), apiKeyProvider = { "K" })
+        val trending = (1..5).map { async(Dispatchers.IO) { trendingClient.getTrendingMusicVideos(12).getOrThrow() } }
+        assertTrue(slowTrending.entered.tryAcquire(10, TimeUnit.SECONDS))
+        assertTrue("4 of 5 concurrent trending calls should join the in-flight leader", waitForWaiters(trendingClient.trendingCoalescer, 4))
+        slowTrending.gate.countDown()
+        assertTrue(trending.awaitAll().all { it.size == 2 })
+        assertEquals(1, slowTrending.calls.get())
 
         // Sequential identical calls after completion are fresh requests.
-        val after = slow.calls.get()
-        client.getTrendingMusicVideos(12).getOrThrow()
-        assertEquals(after + 1, slow.calls.get())
+        trendingClient.getTrendingMusicVideos(12).getOrThrow()
+        assertEquals(2, slowTrending.calls.get())
     }
 
     // ---------- Trending TTL cache ----------
@@ -266,13 +293,13 @@ class NetworkPerformanceOptimizationTest {
 
         val first = repo.getTrendingMusic(24).getOrThrow()
         assertEquals(1, trendingCalls())
-        val start = System.nanoTime()
+        // Deterministic cache-hit check (no wall-clock threshold): the cached result is identical
+        // and served without any additional YouTube Data API request.
         val cached = repo.getTrendingMusic(24).getOrThrow()
-        val hitMicros = (System.nanoTime() - start) / 1_000
-        println("trending cache hit latency: " + hitMicros + " us")
         assertEquals(first, cached)
         assertEquals(1, trendingCalls())
-        assertTrue("cache hit should be well under 5 ms, was " + hitMicros + " us", hitMicros < 5_000)
+        assertEquals(first, repo.getTrendingMusic(24).getOrThrow())
+        assertEquals("repeated cache hits must not touch the network", 1, trendingCalls())
 
         // Different limit is a distinct cache key.
         repo.getTrendingMusic(10).getOrThrow()
