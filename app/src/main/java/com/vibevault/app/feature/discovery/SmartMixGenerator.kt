@@ -10,6 +10,9 @@ import com.vibevault.app.core.model.Track
  */
 object SmartMixGenerator {
 
+    private const val MAX_GENRE_MOOD_VAULTS = 2
+    private const val MIN_TRACKS_FOR_GENRE_VAULT = 3
+
     fun buildDiscoveryState(
         likedTracks: List<Track>,
         recentlyPlayed: List<Track>,
@@ -109,20 +112,24 @@ object SmartMixGenerator {
             )
         }
 
-        // 5. Top Genre Mood Vault: auto-built from most frequent genre across catalog
+        // 5. Top Genre Mood Vaults: up to 2 auto-curated Mood Vaults from most frequent genres (>= 3 tracks each)
         val catalog = deduplicateById(likedTracks + recentlyPlayed + mostPlayed + trendingMusic + youtubeVideoPicks)
-        val topGenreEntry = catalog
+        val topGenres = catalog
             .mapNotNull { track -> track.genre?.trim()?.takeIf { it.isNotEmpty() }?.let { it to track } }
             .groupBy({ it.first.lowercase() }, { it.second })
-            .maxByOrNull { it.value.size }
+            .entries
+            .filter { it.value.size >= MIN_TRACKS_FOR_GENRE_VAULT }
+            .sortedWith(compareByDescending<Map.Entry<String, List<Track>>> { it.value.size }.thenBy { it.key })
+            .take(MAX_GENRE_MOOD_VAULTS)
 
-        if (topGenreEntry != null && topGenreEntry.value.size >= 3) {
-            val displayGenre = topGenreEntry.value.first().genre!!.trim()
+        for (genreEntry in topGenres) {
+            val displayGenre = genreEntry.value.first().genre!!.trim()
+            val sanitizedKey = genreEntry.key.replace(Regex("[^a-z0-9]+"), "_").trim('_')
             mixes += SmartMix(
-                id = "mix:genre_${topGenreEntry.key.replace(Regex("[^a-z0-9]+"), "_")}",
+                id = "mix:genre_$sanitizedKey",
                 title = "$displayGenre Mood Vault",
                 subtitle = "Curated $displayGenre vibes for your Vault",
-                tracks = diversifyArtists(topGenreEntry.value).take(20)
+                tracks = diversifyArtists(genreEntry.value).take(20)
             )
         }
 
@@ -130,7 +137,8 @@ object SmartMixGenerator {
     }
 
     /**
-     * Reorders tracks to avoid consecutive songs by the same artist whenever alternatives exist.
+     * Reorders tracks to avoid consecutive songs by the same artist (and prefers spacing beyond
+     * the previous two artists when alternatives exist) so mixes never feel repetitive.
      */
     fun diversifyArtists(tracks: List<Track>): List<Track> {
         if (tracks.size <= 2) return tracks
@@ -138,7 +146,20 @@ object SmartMixGenerator {
         val result = mutableListOf<Track>()
         while (remaining.isNotEmpty()) {
             val lastArtist = result.lastOrNull()?.artist?.trim()?.lowercase()
-            val nextIdx = remaining.indexOfFirst { it.artist.trim().lowercase() != lastArtist }
+            val secondLastArtist = if (result.size >= 2) {
+                result[result.size - 2].artist.trim().lowercase()
+            } else {
+                null
+            }
+            val wideSpacedIdx = remaining.indexOfFirst {
+                val a = it.artist.trim().lowercase()
+                a != lastArtist && a != secondLastArtist
+            }
+            val nextIdx = if (wideSpacedIdx >= 0) {
+                wideSpacedIdx
+            } else {
+                remaining.indexOfFirst { it.artist.trim().lowercase() != lastArtist }
+            }
             val chosenIdx = if (nextIdx >= 0) nextIdx else 0
             result += remaining.removeAt(chosenIdx)
         }

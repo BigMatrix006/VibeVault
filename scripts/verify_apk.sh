@@ -91,6 +91,38 @@ else
   echo "[PASS] Zero placeholder UI copy in app/src/main"
 fi
 
+# 6. Error 153 / YouTube IFrame Player 13.x+ compliance guard
+YT_VER="$(grep -E 'youtubePlayer\s*=' "$REPO_ROOT/gradle/libs.versions.toml" | grep -oE '[0-9]+' | head -n 1 || echo 0)"
+if [[ "${YT_VER:-0}" -lt 13 ]]; then
+  echo "[FAIL] android-youtube-player must be >= 13.x to prevent Error 153 (found: ${YT_VER:-unknown})"
+  FAIL_AUDIT=1
+else
+  echo "[PASS] android-youtube-player ${YT_VER}.x+ verified (Error 153 package-origin protection)"
+fi
+
+if grep -Rn 'origin("https://www.youtube.com")' "$SRC_MAIN" >/dev/null 2>&1; then
+  echo "[FAIL] Hardcoded youtube.com origin found (breaks app-package Referer / triggers Error 153):"
+  grep -Rn 'origin("https://www.youtube.com")' "$SRC_MAIN"
+  FAIL_AUDIT=1
+else
+  echo "[PASS] No hardcoded youtube.com IFrame origin override in app/src/main"
+fi
+
+# 7. Tracked secrets & API key hygiene guard
+if git -C "$REPO_ROOT" ls-files --error-unmatch local.properties >/dev/null 2>&1; then
+  echo "[FAIL] local.properties is tracked by git!"
+  FAIL_AUDIT=1
+else
+  echo "[PASS] local.properties is untracked/gitignored"
+fi
+
+if grep -RnE 'AIzaSy[0-9A-Za-z_-]{20,}' "$SRC_MAIN" >/dev/null 2>&1; then
+  echo "[FAIL] Hardcoded Google/YouTube API key detected in app/src/main!"
+  FAIL_AUDIT=1
+else
+  echo "[PASS] Zero hardcoded Google/YouTube API keys in app/src/main"
+fi
+
 if [[ "$FAIL_AUDIT" -ne 0 ]]; then
   echo "=== HARD ZERO-PLACEHOLDER GATE FAILED ==="
   exit 1
