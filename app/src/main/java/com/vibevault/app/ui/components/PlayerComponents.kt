@@ -904,7 +904,8 @@ private fun FullScreenNowPlaying(
                 Surface(
                     onClick = onAddToPlaylist,
                     shape = RoundedCornerShape(20.dp),
-                    color = VibeColors.SurfaceElevated.copy(alpha = 0.85f)
+                    color = VibeColors.SmokedGlass.copy(alpha = 0.88f),
+                    modifier = Modifier.border(0.85.dp, VibeBrushes.motherOfPearlInlay(0.42f), RoundedCornerShape(20.dp))
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -919,8 +920,10 @@ private fun FullScreenNowPlaying(
                         )
                         Text(
                             text = "Save to Vault",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = VibeColors.TextPrimary
+                            style = MaterialTheme.typography.labelLarge.copy(brush = VibeBrushes.motherOfPearlTextBrush),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -928,7 +931,8 @@ private fun FullScreenNowPlaying(
                 Surface(
                     onClick = onOpenQueue,
                     shape = RoundedCornerShape(20.dp),
-                    color = VibeColors.SurfaceElevated.copy(alpha = 0.85f)
+                    color = VibeColors.SmokedGlass.copy(alpha = 0.88f),
+                    modifier = Modifier.border(0.75.dp, VibeBrushes.brushedPlatinumBorder(0.42f), RoundedCornerShape(20.dp))
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -938,13 +942,15 @@ private fun FullScreenNowPlaying(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.QueueMusic,
                             contentDescription = "Queue",
-                            tint = VibeColors.TextPrimary,
+                            tint = VibeColors.PlatinumBright,
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
                             text = "Up Next",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = VibeColors.TextPrimary
+                            style = MaterialTheme.typography.labelLarge.copy(brush = VibeBrushes.platinumTextBrush),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
