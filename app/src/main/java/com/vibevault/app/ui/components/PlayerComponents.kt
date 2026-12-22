@@ -210,6 +210,30 @@ fun YouTubePlayerOverlay(
         }
     }
 
+    // Real-time GPU Video Enhancement: hardware ColorMatrixColorFilter over the persistent
+    // YouTubePlayerView, re-applied whenever the enhancement config or the player mode changes
+    // (Auto = Cinema HDR while expanded / full-screen, neutral while minimized). Cleared on dispose.
+    LaunchedEffect(ytPlayerView, playbackState.videoEnhancement, isExpanded) {
+        applyVideoEnhancementToView(ytPlayerView, playbackState.videoEnhancement, fullScreen = isExpanded)
+    }
+    DisposableEffect(ytPlayerView) {
+        onDispose {
+            applyVideoEnhancementToView(
+                ytPlayerView,
+                com.vibevault.app.core.model.VideoEnhancementConfig(),
+                fullScreen = false
+            )
+        }
+    }
+    // HDR Screen Boost only while watching in the expanded / full-screen player; always restored after.
+    HdrScreenBoostEffect(
+        enabled = isExpanded &&
+            com.vibevault.app.core.playback.VideoEnhancer.effectiveConfig(
+                playbackState.videoEnhancement,
+                fullScreen = isExpanded
+            ).hdrBoost
+    )
+
     DisposableEffect(ytPlayerView, lifecycleOwner) {
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(ytPlayerView)
@@ -1688,11 +1712,22 @@ private fun FullScreenVideoOverlay(
                         // Video Quality pill: shows the preferred quality, or the live quality YouTube
                         // reports while on Auto. Single-line, weighted so it never collides on narrow screens.
                         val qualityActive = playbackState.preferredQuality != VideoQuality.AUTO
-                        val qualityPillLabel = when {
+                        val baseQualityPillLabel = when {
                             qualityActive -> playbackState.preferredQuality.shortLabel
                             playbackState.activeQuality != VideoQuality.AUTO -> playbackState.activeQuality.shortLabel
                             else -> "Auto"
                         }
+                        // Enhancement badge (e.g. "4K • HDR", "Auto • Auto HDR") so the user always knows it is live.
+                        val enhancementBadge = com.vibevault.app.core.playback.VideoEnhancer.badgeLabel(
+                            playbackState.videoEnhancement,
+                            fullScreen = true
+                        )
+                        val qualityPillLabel = if (enhancementBadge != null) {
+                            baseQualityPillLabel + " • " + enhancementBadge
+                        } else {
+                            baseQualityPillLabel
+                        }
+                        val enhancementLive = enhancementBadge != null
                         Surface(
                             onClick = {
                                 bumpInteraction()
@@ -1704,7 +1739,7 @@ private fun FullScreenVideoOverlay(
                                 .weight(1f, fill = false)
                                 .border(
                                     width = 0.8.dp,
-                                    brush = if (qualityActive) VibeBrushes.motherOfPearlInlay(0.55f) else VibeBrushes.brushedPlatinumBorder(0.38f),
+                                    brush = if (qualityActive || enhancementLive) VibeBrushes.motherOfPearlInlay(0.55f) else VibeBrushes.brushedPlatinumBorder(0.38f),
                                     shape = RoundedCornerShape(20.dp)
                                 )
                         ) {
@@ -1716,7 +1751,7 @@ private fun FullScreenVideoOverlay(
                                 Icon(
                                     imageVector = Icons.Default.HighQuality,
                                     contentDescription = "Video quality",
-                                    tint = if (qualityActive) VibeColors.EmeraldGlow else VibeColors.PlatinumMid,
+                                    tint = if (qualityActive || enhancementLive) VibeColors.EmeraldGlow else VibeColors.PlatinumMid,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(

@@ -467,6 +467,19 @@ fun VibeVaultApp(container: AppContainer) {
                 activeQuality = playbackState.activeQuality,
                 onSelectQuality = { container.playbackController.setPreferredQuality(it) },
                 onDismiss = { showVideoQualitySheet = false },
+                videoEnhancement = playbackState.videoEnhancement,
+                onSelectEnhancementPreset = { container.playbackController.setVideoEnhancementPreset(it) },
+                onUpdateCustomEnhancement = { contrast, saturation, brightness, warmth, hdrBoost ->
+                    container.playbackController.updateCustomVideoEnhancement(
+                        contrast = contrast,
+                        saturation = saturation,
+                        brightness = brightness,
+                        warmth = warmth,
+                        hdrBoost = hdrBoost
+                    )
+                },
+                onResetCustomEnhancement = { container.playbackController.resetCustomVideoEnhancement() },
+                onToggleEnhancement = { container.playbackController.toggleVideoEnhancement() },
                 onEnterFullScreen = {
                     showVideoQualitySheet = false
                     // Always lands in full-screen video: check the quality, press the button, get full screen.

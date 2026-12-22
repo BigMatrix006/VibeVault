@@ -28,7 +28,16 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -60,7 +69,11 @@ import androidx.compose.ui.unit.dp
 import com.vibevault.app.core.model.PlaylistSummary
 import com.vibevault.app.core.model.QueueState
 import com.vibevault.app.core.model.Track
+import com.vibevault.app.core.model.VideoEnhancementConfig
+import com.vibevault.app.core.model.VideoEnhancementPreset
 import com.vibevault.app.core.model.VideoQuality
+import com.vibevault.app.core.playback.VideoEnhancer
+import kotlin.math.roundToInt
 import com.vibevault.app.ui.theme.VibeBrushes
 import com.vibevault.app.ui.theme.VibeColors
 
@@ -365,7 +378,13 @@ fun VideoQualitySheet(
     activeQuality: VideoQuality,
     onSelectQuality: (VideoQuality) -> Unit,
     onDismiss: () -> Unit,
-    onEnterFullScreen: () -> Unit = onDismiss
+    onEnterFullScreen: () -> Unit = onDismiss,
+    videoEnhancement: VideoEnhancementConfig = VideoEnhancementConfig(),
+    onSelectEnhancementPreset: (VideoEnhancementPreset) -> Unit = { _ -> },
+    onUpdateCustomEnhancement: (contrast: Float, saturation: Float, brightness: Float, warmth: Float, hdrBoost: Boolean) -> Unit =
+        { _, _, _, _, _ -> },
+    onResetCustomEnhancement: () -> Unit = onDismiss,
+    onToggleEnhancement: () -> Unit = onDismiss
 ) {
     val haptics = LocalHapticFeedback.current
     ModalBottomSheet(
@@ -377,6 +396,7 @@ fun VideoQualitySheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
+                .verticalScroll(rememberScrollState())
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -386,7 +406,7 @@ fun VideoQualitySheet(
             ) {
                 Icon(Icons.Default.HighQuality, contentDescription = null, tint = VibeColors.EmeraldGlow)
                 Text(
-                    text = "Video Quality",
+                    text = "Video Quality & Enhance",
                     style = MaterialTheme.typography.titleLarge.copy(brush = VibeBrushes.platinumTextBrush),
                     maxLines = 1,
                     softWrap = false,
@@ -463,6 +483,16 @@ fun VideoQualitySheet(
                 }
             }
 
+            // Video Enhance section: real-time GPU enhancement presets, right below the quality picker
+            // and above the Full Screen button.
+            VideoEnhanceSection(
+                videoEnhancement = videoEnhancement,
+                onSelectPreset = onSelectEnhancementPreset,
+                onUpdateCustom = onUpdateCustomEnhancement,
+                onResetCustom = onResetCustomEnhancement,
+                onToggleEnhancement = onToggleEnhancement
+            )
+
             // Full Screen action: check the quality, then jump straight into edge-to-edge full-screen video.
             Button(
                 onClick = {
@@ -501,5 +531,226 @@ fun VideoQualitySheet(
                 color = VibeColors.TextSecondary
             )
         }
+    }
+}
+
+
+/**
+ * Rare Materials "Video Enhance" section hosted inside the Video Quality & Enhance sheet.
+ * Auto chip first (Cinema HDR automatically while watching full-screen, neutral when minimized),
+ * manual presets, a one-tap Enhance on/off toggle, and compact Custom tuning sliders.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VideoEnhanceSection(
+    videoEnhancement: VideoEnhancementConfig,
+    onSelectPreset: (VideoEnhancementPreset) -> Unit,
+    onUpdateCustom: (contrast: Float, saturation: Float, brightness: Float, warmth: Float, hdrBoost: Boolean) -> Unit,
+    onResetCustom: () -> Unit,
+    onToggleEnhancement: () -> Unit
+) {
+    val haptics = LocalHapticFeedback.current
+    val preset = videoEnhancement.preset
+    val enhanceOn = preset != VideoEnhancementPreset.OFF
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(VibeColors.SmokedGlass.copy(alpha = 0.55f))
+            .border(0.75.dp, VibeBrushes.brushedPlatinumBorder(0.38f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.AutoAwesome,
+                contentDescription = null,
+                tint = if (enhanceOn) VibeColors.EmeraldGlow else VibeColors.PlatinumMid,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = "Video Enhance",
+                style = MaterialTheme.typography.titleMedium.copy(brush = VibeBrushes.platinumTextBrush),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            // Quick one-tap Enhance toggle: Off <-> last used preset (Auto by default).
+            Surface(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onToggleEnhancement()
+                },
+                shape = RoundedCornerShape(18.dp),
+                color = if (enhanceOn) VibeColors.Emerald else VibeColors.OnyxMid,
+                modifier = Modifier.border(
+                    0.8.dp,
+                    if (enhanceOn) VibeBrushes.motherOfPearlInlay(0.6f) else VibeBrushes.brushedPlatinumBorder(0.4f),
+                    RoundedCornerShape(18.dp)
+                )
+            ) {
+                Text(
+                    text = if (enhanceOn) "Enhance On" else "Enhance Off",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (enhanceOn) Color.Black else VibeColors.PlatinumMid,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                )
+            }
+        }
+
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            VideoEnhancementPreset.MENU_OPTIONS.forEach { option ->
+                FilterChip(
+                    selected = option == preset,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectPreset(option)
+                    },
+                    label = { Text(option.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = VibeColors.OnyxMid,
+                        labelColor = VibeColors.PlatinumMid,
+                        selectedContainerColor = VibeColors.Emerald,
+                        selectedLabelColor = Color.Black
+                    )
+                )
+            }
+        }
+
+        Text(
+            text = when (preset) {
+                VideoEnhancementPreset.AUTO -> "Auto: Cinema HDR while watching full-screen, neutral in the Mini-Player."
+                VideoEnhancementPreset.OFF -> "Enhancement is off."
+                VideoEnhancementPreset.CINEMA_HDR -> "Cinema HDR: richer contrast, color and a gentle HDR screen boost."
+                VideoEnhancementPreset.VIVID_CLARITY -> "Vivid: punchy contrast and color with HDR screen boost."
+                VideoEnhancementPreset.NIGHT_OLED -> "Night OLED: dimmer, warmer picture for dark rooms."
+                VideoEnhancementPreset.CUSTOM -> "Custom: tune contrast, color, brightness and warmth."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = VibeColors.TextSecondary
+        )
+
+        if (preset == VideoEnhancementPreset.CUSTOM) {
+            val custom = videoEnhancement
+            EnhancementSlider(
+                label = "Contrast",
+                value = custom.contrast,
+                range = VideoEnhancer.CONTRAST_MIN..VideoEnhancer.CONTRAST_MAX,
+                valueText = (custom.contrast * 100f).roundToInt().toString() + "%",
+                onChange = { onUpdateCustom(it, custom.saturation, custom.brightness, custom.warmth, custom.hdrBoost) }
+            )
+            EnhancementSlider(
+                label = "Color",
+                value = custom.saturation,
+                range = VideoEnhancer.SATURATION_MIN..VideoEnhancer.SATURATION_MAX,
+                valueText = (custom.saturation * 100f).roundToInt().toString() + "%",
+                onChange = { onUpdateCustom(custom.contrast, it, custom.brightness, custom.warmth, custom.hdrBoost) }
+            )
+            EnhancementSlider(
+                label = "Brightness",
+                value = custom.brightness,
+                range = VideoEnhancer.BRIGHTNESS_MIN..VideoEnhancer.BRIGHTNESS_MAX,
+                valueText = (if (custom.brightness > 0f) "+" else "") + custom.brightness.roundToInt(),
+                onChange = { onUpdateCustom(custom.contrast, custom.saturation, it, custom.warmth, custom.hdrBoost) }
+            )
+            EnhancementSlider(
+                label = "Warmth",
+                value = custom.warmth,
+                range = VideoEnhancer.WARMTH_MIN..VideoEnhancer.WARMTH_MAX,
+                valueText = (if (custom.warmth > 0f) "+" else "") + (custom.warmth * 100f).roundToInt(),
+                onChange = { onUpdateCustom(custom.contrast, custom.saturation, custom.brightness, it, custom.hdrBoost) }
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "HDR Screen Boost",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = VibeColors.PlatinumBright,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(
+                    checked = custom.hdrBoost,
+                    onCheckedChange = { checked ->
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onUpdateCustom(custom.contrast, custom.saturation, custom.brightness, custom.warmth, checked)
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.Black,
+                        checkedTrackColor = VibeColors.Emerald,
+                        uncheckedThumbColor = VibeColors.PlatinumMid,
+                        uncheckedTrackColor = VibeColors.OnyxMid
+                    )
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                OutlinedButton(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onResetCustom()
+                    },
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Text("Reset", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EnhancementSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    valueText: String,
+    onChange: (Float) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = VibeColors.PlatinumMid,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.labelLarge.copy(brush = VibeBrushes.motherOfPearlTextBrush),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onChange,
+            valueRange = range,
+            colors = SliderDefaults.colors(
+                thumbColor = VibeColors.EmeraldGlow,
+                activeTrackColor = VibeColors.Emerald,
+                inactiveTrackColor = VibeColors.OnyxMid
+            ),
+            modifier = Modifier.fillMaxWidth().height(32.dp)
+        )
     }
 }

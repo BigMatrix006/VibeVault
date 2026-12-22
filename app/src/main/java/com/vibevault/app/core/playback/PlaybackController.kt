@@ -7,6 +7,8 @@ import com.vibevault.app.core.model.PlaybackState
 import com.vibevault.app.core.model.QueueState
 import com.vibevault.app.core.model.RepeatMode
 import com.vibevault.app.core.model.Track
+import com.vibevault.app.core.model.VideoEnhancementConfig
+import com.vibevault.app.core.model.VideoEnhancementPreset
 import com.vibevault.app.core.model.VideoQuality
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -82,6 +84,8 @@ class PlaybackController(
     private var currentTrackStallRecovered: Boolean = false
     private var awaitingStallRecoverySuccess: Boolean = false
     private var sleepTimerJob: Job? = null
+    private var lastCustomEnhancement: VideoEnhancementConfig? = null
+    private var lastEnabledEnhancement: VideoEnhancementConfig? = null
 
     @Volatile
     private var likedIdsCache: Set<String> = emptySet()
@@ -377,6 +381,73 @@ class PlaybackController(
     fun setPreferredQuality(quality: VideoQuality) {
         _playbackState.update { it.copy(preferredQuality = quality) }
         youtubeBridge.setPreferredQuality(quality)
+    }
+
+    /**
+     * Selects a Video Enhancement preset (kept across track changes, retries and stall reloads).
+     * Switching to CUSTOM starts from the user's previous custom tuning, or from the parameters of the
+     * preset currently in use (Auto behaves like Cinema HDR) so the picture does not jump.
+     */
+    fun setVideoEnhancementPreset(preset: VideoEnhancementPreset) {
+        _playbackState.update { state ->
+            val current = state.videoEnhancement
+            val next = if (preset == VideoEnhancementPreset.CUSTOM) {
+                val base = lastCustomEnhancement ?: when (current.preset) {
+                    VideoEnhancementPreset.CUSTOM -> current
+                    VideoEnhancementPreset.CINEMA_HDR, VideoEnhancementPreset.VIVID_CLARITY, VideoEnhancementPreset.NIGHT_OLED -> current
+                    VideoEnhancementPreset.AUTO -> VideoEnhancer.configForPreset(VideoEnhancementPreset.CINEMA_HDR)
+                    VideoEnhancementPreset.OFF -> VideoEnhancer.CUSTOM_DEFAULTS
+                }
+                VideoEnhancer.clamp(base).copy(preset = VideoEnhancementPreset.CUSTOM)
+            } else {
+                VideoEnhancer.configForPreset(preset)
+            }
+            if (current.preset == VideoEnhancementPreset.CUSTOM) lastCustomEnhancement = current
+            state.copy(videoEnhancement = next)
+        }
+    }
+
+    /** Applies user-tuned Custom enhancement parameters (clamped to their supported ranges). */
+    fun updateCustomVideoEnhancement(
+        contrast: Float,
+        saturation: Float,
+        brightness: Float,
+        warmth: Float,
+        hdrBoost: Boolean
+    ) {
+        val custom = VideoEnhancer.clamp(
+            VideoEnhancementConfig(
+                preset = VideoEnhancementPreset.CUSTOM,
+                contrast = contrast,
+                saturation = saturation,
+                brightness = brightness,
+                warmth = warmth,
+                hdrBoost = hdrBoost
+            )
+        )
+        lastCustomEnhancement = custom
+        _playbackState.update { it.copy(videoEnhancement = custom) }
+    }
+
+    /** Restores the Custom preset to its default tuning. */
+    fun resetCustomVideoEnhancement() {
+        lastCustomEnhancement = VideoEnhancer.CUSTOM_DEFAULTS
+        _playbackState.update { it.copy(videoEnhancement = VideoEnhancer.CUSTOM_DEFAULTS) }
+    }
+
+    /**
+     * Quick one-tap Enhance toggle: turns enhancement Off when any preset (including Auto) is selected,
+     * and restores the last used preset (Auto by default) when it is Off.
+     */
+    fun toggleVideoEnhancement() {
+        val current = _playbackState.value.videoEnhancement
+        if (current.preset == VideoEnhancementPreset.OFF) {
+            val restore = lastEnabledEnhancement ?: VideoEnhancer.configForPreset(VideoEnhancementPreset.AUTO)
+            _playbackState.update { it.copy(videoEnhancement = restore) }
+        } else {
+            lastEnabledEnhancement = current
+            _playbackState.update { it.copy(videoEnhancement = VideoEnhancer.configForPreset(VideoEnhancementPreset.OFF)) }
+        }
     }
 
     fun setSleepTimerMinutes(minutes: Int?) {
