@@ -92,6 +92,7 @@ class VideoEnhancerTest {
                 VideoEnhancementPreset.CINEMA_HDR,
                 VideoEnhancementPreset.VIVID_CLARITY,
                 VideoEnhancementPreset.NIGHT_OLED,
+                VideoEnhancementPreset.CONCERT_LIVE,
                 VideoEnhancementPreset.CUSTOM
             ),
             VideoEnhancementPreset.MENU_OPTIONS

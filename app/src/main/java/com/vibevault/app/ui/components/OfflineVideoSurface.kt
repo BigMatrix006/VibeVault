@@ -55,6 +55,7 @@ internal fun OfflineVideoSurface(
     videoEnhancement: VideoEnhancementConfig,
     isExpanded: Boolean,
     fillScale: Float,
+    ambientLux: Float? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -67,11 +68,12 @@ internal fun OfflineVideoSurface(
             isOpaque = true
         }
     }
-    LaunchedEffect(offlineTextureView, videoEnhancement, isExpanded) {
+    LaunchedEffect(offlineTextureView, videoEnhancement, isExpanded, ambientLux) {
         applyVideoEnhancementToView(
             offlineTextureView,
             videoEnhancement,
-            fullScreen = isExpanded
+            fullScreen = isExpanded,
+            ambientLux = ambientLux
         )
     }
     DisposableEffect(offlineBridge, offlineTextureView) {

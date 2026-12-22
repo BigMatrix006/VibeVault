@@ -740,6 +740,9 @@ fun VibeVaultApp(container: AppContainer) {
         }
 
         if (showVideoQualitySheet) {
+            val sheetAmbientLight = com.vibevault.app.ui.components.rememberAmbientLightState(
+                enabled = playbackState.videoEnhancement.ambientAdaptive
+            )
             VideoQualitySheet(
                 preferredQuality = playbackState.preferredQuality,
                 activeQuality = playbackState.activeQuality,
@@ -756,6 +759,21 @@ fun VibeVaultApp(container: AppContainer) {
                         hdrBoost = hdrBoost
                     )
                 },
+                onUpdateCustomEnhancementV2 = { sharpness, vibrance, filmicStrength, warmth, hdrBoost ->
+                    container.playbackController.updateCustomVideoEnhancementV2(
+                        sharpness = sharpness,
+                        vibrance = vibrance,
+                        filmicStrength = filmicStrength,
+                        warmth = warmth,
+                        hdrBoost = hdrBoost
+                    )
+                },
+                onSetAmbientAdaptive = { container.playbackController.setVideoEnhancementAmbientAdaptive(it) },
+                onSetCompareOriginal = { compare, split ->
+                    container.playbackController.setVideoEnhancementCompareOriginal(compare, split)
+                },
+                onSetSplitPosition = { container.playbackController.setVideoEnhancementSplitPosition(it) },
+                ambientLightBucket = sheetAmbientLight.bucket,
                 onResetCustomEnhancement = { container.playbackController.resetCustomVideoEnhancement() },
                 onToggleEnhancement = { container.playbackController.toggleVideoEnhancement() },
                 onEnterFullScreen = {

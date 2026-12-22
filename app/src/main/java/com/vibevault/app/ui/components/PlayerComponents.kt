@@ -105,6 +105,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -214,14 +215,42 @@ fun YouTubePlayerOverlay(
         }
     }
 
-    // Real-time GPU Video Enhancement: hardware ColorMatrixColorFilter over the persistent
-    // YouTubePlayerView, re-applied whenever the enhancement config or the player mode changes
-    // (Auto = Cinema HDR while expanded / full-screen, neutral while minimized). Cleared on dispose.
-    LaunchedEffect(ytPlayerView, playbackState.videoEnhancement, isExpanded) {
-        applyVideoEnhancementToView(ytPlayerView, playbackState.videoEnhancement, fullScreen = isExpanded)
+    // Real-time GPU Video Enhancement v2: single-pass AGSL RuntimeShader (API 33+) with automatic
+    // ColorMatrixColorFilter fallback (API 26-32), ambient-light adaptive scaling (Sensor.TYPE_LIGHT),
+    // Wide Color Gamut while expanded, and full cleanup on dispose / minimize.
+    val enhancementActive = com.vibevault.app.core.playback.VideoEnhancer.isEffectivelyActive(
+        playbackState.videoEnhancement,
+        fullScreen = isExpanded
+    )
+    val ambientLight = rememberAmbientLightState(
+        enabled = isExpanded && enhancementActive && playbackState.videoEnhancement.ambientAdaptive
+    )
+    val latestEnhancement by rememberUpdatedState(playbackState.videoEnhancement)
+    val latestExpanded by rememberUpdatedState(isExpanded)
+    val latestAmbientLux by rememberUpdatedState(ambientLight.lux)
+
+    LaunchedEffect(ytPlayerView, playbackState.videoEnhancement, isExpanded, ambientLight.lux) {
+        applyVideoEnhancementToView(
+            ytPlayerView,
+            playbackState.videoEnhancement,
+            fullScreen = isExpanded,
+            ambientLux = ambientLight.lux
+        )
     }
     DisposableEffect(ytPlayerView) {
+        val layoutListener = android.view.View.OnLayoutChangeListener { v, l, t, r, b, ol, ot, or, ob ->
+            if ((r - l) != (or - ol) || (b - t) != (ob - ot)) {
+                applyVideoEnhancementToView(
+                    v,
+                    latestEnhancement,
+                    fullScreen = latestExpanded,
+                    ambientLux = latestAmbientLux
+                )
+            }
+        }
+        ytPlayerView.addOnLayoutChangeListener(layoutListener)
         onDispose {
+            ytPlayerView.removeOnLayoutChangeListener(layoutListener)
             applyVideoEnhancementToView(
                 ytPlayerView,
                 com.vibevault.app.core.model.VideoEnhancementConfig(),
@@ -229,13 +258,22 @@ fun YouTubePlayerOverlay(
             )
         }
     }
-    // HDR Screen Boost only while watching in the expanded / full-screen player; always restored after.
+    // Wide Color Gamut while watching enhanced video in expanded / full-screen player; restored on dispose.
+    WideColorGamutEffect(
+        enabled = isExpanded && !com.vibevault.app.core.playback.VideoEnhancer.shouldBypassRenderEffect(
+            playbackState.videoEnhancement,
+            fullScreen = isExpanded
+        )
+    )
+    // Ambient-adapted HDR Screen Boost while watching in expanded / full-screen; always restored after.
+    val hdrBrightnessTarget = com.vibevault.app.core.playback.VideoEnhancer.ambientBrightnessTarget(
+        playbackState.videoEnhancement,
+        fullScreen = isExpanded,
+        ambientLux = ambientLight.lux
+    )
     HdrScreenBoostEffect(
-        enabled = isExpanded &&
-            com.vibevault.app.core.playback.VideoEnhancer.effectiveConfig(
-                playbackState.videoEnhancement,
-                fullScreen = isExpanded
-            ).hdrBoost
+        enabled = hdrBrightnessTarget != null,
+        targetBrightness = hdrBrightnessTarget ?: HDR_SCREEN_BRIGHTNESS
     )
 
     DisposableEffect(ytPlayerView, lifecycleOwner) {
@@ -392,8 +430,31 @@ fun YouTubePlayerOverlay(
                     videoEnhancement = playbackState.videoEnhancement,
                     isExpanded = isExpanded,
                     fillScale = fillScale,
+                    ambientLux = ambientLight.lux,
                     modifier = Modifier.fillMaxSize()
                 )
+            }
+            if (isExpanded && enhancementActive && playbackState.videoEnhancement.compareOriginal) {
+                val split = playbackState.videoEnhancement.splitPosition
+                val cueLabel = if (split in 0.01f..0.99f) "ORIGINAL  |  ENHANCED" else "ORIGINAL"
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = VibeColors.OnyxDeep.copy(alpha = 0.72f),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 10.dp)
+                        .border(0.75.dp, VibeBrushes.motherOfPearlInlay(0.65f), RoundedCornerShape(14.dp))
+                ) {
+                    Text(
+                        text = cueLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(brush = VibeBrushes.motherOfPearlTextBrush),
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
             } else if (track.isOfflineAudio) {
                 OfflineMp3VisualSurface(
                     track = track,

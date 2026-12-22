@@ -48,8 +48,28 @@ enum class VideoQuality(
 }
 
 /**
- * Real-time GPU Video Enhancement presets applied as a hardware ColorMatrixColorFilter over the
- * official YouTubePlayerView (never touching YouTube's cross-origin IFrame DOM or stream).
+ * Hardware rendering tier for Video Enhancement v2.
+ * - [AGSL_SHADER]: Android 13+ (API 33+) single-pass AGSL RuntimeShader (CAS + filmic HDR + skin-safe vibrance).
+ * - [COLOR_MATRIX_FALLBACK]: Android 8-12 (API 26-32) ColorMatrixColorFilter fallback.
+ */
+enum class VideoEnhancementEngineTier(val badgeLabel: String) {
+    AGSL_SHADER("AGSL HDR"),
+    COLOR_MATRIX_FALLBACK("Color Matrix")
+}
+
+/**
+ * Ambient light bucket derived from the zero-permission Sensor.TYPE_LIGHT sensor.
+ */
+enum class AmbientLightBucket(val label: String) {
+    DARK_ROOM("Dark Room"),
+    INDOOR("Indoor"),
+    BRIGHT("Bright")
+}
+
+/**
+ * Real-time GPU Video Enhancement presets applied as a single-pass AGSL RuntimeShader on API 33+
+ * (and a hardware ColorMatrixColorFilter fallback on API 26-32) over YouTubePlayerView and the
+ * offline TextureView (never touching YouTube's cross-origin IFrame DOM or stream).
  */
 enum class VideoEnhancementPreset(val label: String, val shortLabel: String) {
     /** Cinema HDR while watching in the expanded / full-screen player; neutral while minimized. */
@@ -58,18 +78,29 @@ enum class VideoEnhancementPreset(val label: String, val shortLabel: String) {
     CINEMA_HDR("Cinema HDR", "HDR"),
     VIVID_CLARITY("Vivid", "Vivid"),
     NIGHT_OLED("Night OLED", "Night"),
+    CONCERT_LIVE("Concert Live", "Concert"),
     CUSTOM("Custom", "Custom");
 
     companion object {
-        /** Chip order in the Video Enhance section: Auto first, then manual choices. */
-        val MENU_OPTIONS: List<VideoEnhancementPreset> = listOf(AUTO, OFF, CINEMA_HDR, VIVID_CLARITY, NIGHT_OLED, CUSTOM)
+        /** Chip order in the Video Enhance section: Auto first, then Off and curated presets. */
+        val MENU_OPTIONS: List<VideoEnhancementPreset> = listOf(
+            AUTO, OFF, CINEMA_HDR, VIVID_CLARITY, NIGHT_OLED, CONCERT_LIVE, CUSTOM
+        )
+
+        /** Curated preset pills shown beneath the 3-way Off | Auto | On mode bar. */
+        val CURATED_PRESETS: List<VideoEnhancementPreset> = listOf(
+            CINEMA_HDR, VIVID_CLARITY, NIGHT_OLED, CONCERT_LIVE, CUSTOM
+        )
     }
 }
 
 /**
- * Video enhancement selection. For fixed presets the parameters mirror the preset; for [VideoEnhancementPreset.CUSTOM]
- * they hold the user's clamped tuning (contrast 0.80..1.45, saturation 0.50..1.60, brightness -30..30,
- * warmth -0.15..0.20). [hdrBoost] gently raises window brightness while watching full-screen video.
+ * Video enhancement v2 configuration.
+ *
+ * Carries both the v2 single-pass AGSL shader parameters (CAS sharpness, filmic S-curve tone
+ * mapping, shadow lift, highlight roll-off, skin-tone-safe vibrance, OLED black-floor anchor,
+ * debanding dither, ambient-light adaptive toggle, live Before/After compare & split wipe) and
+ * the v1 ColorMatrix fallback fields for API 26-32 parity.
  */
 data class VideoEnhancementConfig(
     val preset: VideoEnhancementPreset = VideoEnhancementPreset.OFF,
@@ -77,7 +108,18 @@ data class VideoEnhancementConfig(
     val saturation: Float = 1.0f,
     val brightness: Float = 0.0f,
     val warmth: Float = 0.0f,
-    val hdrBoost: Boolean = false
+    val hdrBoost: Boolean = false,
+    val sharpness: Float = 0.0f,
+    val filmicStrength: Float = 0.0f,
+    val shadowLift: Float = 0.0f,
+    val highlightRolloff: Float = 0.0f,
+    val vibrance: Float = 0.0f,
+    val skinProtect: Float = 0.85f,
+    val oledBlackFloor: Float = 0.0f,
+    val debandDither: Float = 0.0f,
+    val ambientAdaptive: Boolean = true,
+    val compareOriginal: Boolean = false,
+    val splitPosition: Float = 0.0f
 )
 
 enum class RepeatMode {

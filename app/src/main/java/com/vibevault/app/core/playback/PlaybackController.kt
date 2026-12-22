@@ -57,15 +57,30 @@ class PlaybackController(
     private val stallRecoveryTimeoutMs: Long = DEFAULT_STALL_RECOVERY_TIMEOUT_MS,
     private val sleepTimerTickMs: Long = DEFAULT_SLEEP_TIMER_TICK_MS,
     private var onThumbnailPreload: ((String) -> Unit)? = null,
-    offlineEngine: OfflineMediaEngine = AndroidMediaPlayerEngine()
+    offlineEngine: OfflineMediaEngine = AndroidMediaPlayerEngine(),
+    initialVideoEnhancement: VideoEnhancementConfig = VideoEnhancementConfig(),
+    private var onVideoEnhancementChanged: ((VideoEnhancementConfig) -> Unit)? = null
 ) {
     fun setThumbnailPreloader(preloader: ((String) -> Unit)?) {
         onThumbnailPreload = preloader
     }
 
+    fun setVideoEnhancementPersistence(listener: ((VideoEnhancementConfig) -> Unit)?) {
+        onVideoEnhancementChanged = listener
+    }
+
+    fun restoreVideoEnhancement(config: VideoEnhancementConfig) {
+        val clamped = VideoEnhancer.clamp(config).copy(compareOriginal = false, splitPosition = 0f)
+        if (clamped.preset == VideoEnhancementPreset.CUSTOM) lastCustomEnhancement = clamped
+        if (clamped.preset != VideoEnhancementPreset.OFF) lastEnabledEnhancement = clamped
+        _playbackState.update { it.copy(videoEnhancement = clamped) }
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    private val _playbackState = MutableStateFlow(PlaybackState())
+    private val _playbackState = MutableStateFlow(
+        PlaybackState(videoEnhancement = VideoEnhancer.clamp(initialVideoEnhancement))
+    )
     val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
 
     private val _queueState = MutableStateFlow(QueueState())
@@ -469,25 +484,40 @@ class PlaybackController(
      * preset currently in use (Auto behaves like Cinema HDR) so the picture does not jump.
      */
     fun setVideoEnhancementPreset(preset: VideoEnhancementPreset) {
+        var updated: VideoEnhancementConfig? = null
         _playbackState.update { state ->
             val current = state.videoEnhancement
             val next = if (preset == VideoEnhancementPreset.CUSTOM) {
                 val base = lastCustomEnhancement ?: when (current.preset) {
                     VideoEnhancementPreset.CUSTOM -> current
-                    VideoEnhancementPreset.CINEMA_HDR, VideoEnhancementPreset.VIVID_CLARITY, VideoEnhancementPreset.NIGHT_OLED -> current
+                    VideoEnhancementPreset.CINEMA_HDR,
+                    VideoEnhancementPreset.VIVID_CLARITY,
+                    VideoEnhancementPreset.NIGHT_OLED,
+                    VideoEnhancementPreset.CONCERT_LIVE -> current
                     VideoEnhancementPreset.AUTO -> VideoEnhancer.configForPreset(VideoEnhancementPreset.CINEMA_HDR)
                     VideoEnhancementPreset.OFF -> VideoEnhancer.CUSTOM_DEFAULTS
                 }
-                VideoEnhancer.clamp(base).copy(preset = VideoEnhancementPreset.CUSTOM)
+                VideoEnhancer.clamp(base).copy(
+                    preset = VideoEnhancementPreset.CUSTOM,
+                    ambientAdaptive = current.ambientAdaptive,
+                    compareOriginal = current.compareOriginal,
+                    splitPosition = current.splitPosition
+                )
             } else {
-                VideoEnhancer.configForPreset(preset)
+                VideoEnhancer.configForPreset(preset).copy(
+                    ambientAdaptive = current.ambientAdaptive,
+                    compareOriginal = if (preset == VideoEnhancementPreset.OFF) false else current.compareOriginal,
+                    splitPosition = if (preset == VideoEnhancementPreset.OFF) 0f else current.splitPosition
+                )
             }
             if (current.preset == VideoEnhancementPreset.CUSTOM) lastCustomEnhancement = current
+            updated = next
             state.copy(videoEnhancement = next)
         }
+        updated?.let { onVideoEnhancementChanged?.invoke(it) }
     }
 
-    /** Applies user-tuned Custom enhancement parameters (clamped to their supported ranges). */
+    /** Applies user-tuned Custom enhancement parameters (v1 ColorMatrix signature retained for compatibility). */
     fun updateCustomVideoEnhancement(
         contrast: Float,
         saturation: Float,
@@ -495,8 +525,9 @@ class PlaybackController(
         warmth: Float,
         hdrBoost: Boolean
     ) {
+        val current = _playbackState.value.videoEnhancement
         val custom = VideoEnhancer.clamp(
-            VideoEnhancementConfig(
+            current.copy(
                 preset = VideoEnhancementPreset.CUSTOM,
                 contrast = contrast,
                 saturation = saturation,
@@ -507,12 +538,95 @@ class PlaybackController(
         )
         lastCustomEnhancement = custom
         _playbackState.update { it.copy(videoEnhancement = custom) }
+        onVideoEnhancementChanged?.invoke(custom)
     }
 
-    /** Restores the Custom preset to its default tuning. */
+    /**
+     * Applies user-tuned v2 Custom enhancement sliders (Sharpness, Vibrance, Contrast/Filmic, Warmth)
+     * and maps them cleanly to the API 26-32 ColorMatrix fallback as well.
+     */
+    fun updateCustomVideoEnhancementV2(
+        sharpness: Float,
+        vibrance: Float,
+        filmicStrength: Float,
+        warmth: Float,
+        hdrBoost: Boolean = _playbackState.value.videoEnhancement.hdrBoost
+    ) {
+        val current = _playbackState.value.videoEnhancement
+        val clampedFilmic = filmicStrength.coerceIn(VideoEnhancer.FILMIC_MIN, VideoEnhancer.FILMIC_MAX)
+        val clampedVibrance = vibrance.coerceIn(VideoEnhancer.VIBRANCE_MIN, VideoEnhancer.VIBRANCE_MAX)
+        val mappedContrast = (1.0f + clampedFilmic * 0.45f).coerceIn(VideoEnhancer.CONTRAST_MIN, VideoEnhancer.CONTRAST_MAX)
+        val mappedSaturation = (1.0f + clampedVibrance * 0.65f).coerceIn(VideoEnhancer.SATURATION_MIN, VideoEnhancer.SATURATION_MAX)
+        val custom = VideoEnhancer.clamp(
+            current.copy(
+                preset = VideoEnhancementPreset.CUSTOM,
+                sharpness = sharpness,
+                vibrance = clampedVibrance,
+                filmicStrength = clampedFilmic,
+                warmth = warmth,
+                hdrBoost = hdrBoost,
+                contrast = mappedContrast,
+                saturation = mappedSaturation,
+                shadowLift = VideoEnhancer.CUSTOM_DEFAULTS.shadowLift,
+                highlightRolloff = VideoEnhancer.CUSTOM_DEFAULTS.highlightRolloff,
+                skinProtect = VideoEnhancer.CUSTOM_DEFAULTS.skinProtect,
+                oledBlackFloor = VideoEnhancer.CUSTOM_DEFAULTS.oledBlackFloor,
+                debandDither = VideoEnhancer.CUSTOM_DEFAULTS.debandDither
+            )
+        )
+        lastCustomEnhancement = custom
+        _playbackState.update { it.copy(videoEnhancement = custom) }
+        onVideoEnhancementChanged?.invoke(custom)
+    }
+
+    /** Toggles ambient-light adaptive scaling (zero-permission Sensor.TYPE_LIGHT). */
+    fun setVideoEnhancementAmbientAdaptive(enabled: Boolean) {
+        var updated: VideoEnhancementConfig? = null
+        _playbackState.update { state ->
+            val next = state.videoEnhancement.copy(ambientAdaptive = enabled)
+            updated = next
+            state.copy(videoEnhancement = next)
+        }
+        updated?.let { onVideoEnhancementChanged?.invoke(it) }
+    }
+
+    /**
+     * Toggles live Before/After Compare mode.
+     * - compare=true, splitPosition=0f -> full original bypass (RenderEffect=null, 0.0ms).
+     * - compare=true, splitPosition in (0f, 1f) -> live AGSL split wipe at uSplitX.
+     */
+    fun setVideoEnhancementCompareOriginal(compare: Boolean, splitPosition: Float = if (compare) 0.5f else 0f) {
+        val clampedSplit = if (compare) splitPosition.coerceIn(VideoEnhancer.SPLIT_MIN, VideoEnhancer.SPLIT_MAX) else 0f
+        _playbackState.update { state ->
+            state.copy(
+                videoEnhancement = state.videoEnhancement.copy(
+                    compareOriginal = compare,
+                    splitPosition = clampedSplit
+                )
+            )
+        }
+    }
+
+    /** Updates the live Before/After split wipe position (0.0..1.0). */
+    fun setVideoEnhancementSplitPosition(splitPosition: Float) {
+        val clamped = splitPosition.coerceIn(VideoEnhancer.SPLIT_MIN, VideoEnhancer.SPLIT_MAX)
+        _playbackState.update { state ->
+            state.copy(
+                videoEnhancement = state.videoEnhancement.copy(
+                    compareOriginal = true,
+                    splitPosition = clamped
+                )
+            )
+        }
+    }
+
+    /** Restores the Custom preset to its default calibrated v2 tuning. */
     fun resetCustomVideoEnhancement() {
-        lastCustomEnhancement = VideoEnhancer.CUSTOM_DEFAULTS
-        _playbackState.update { it.copy(videoEnhancement = VideoEnhancer.CUSTOM_DEFAULTS) }
+        val ambient = _playbackState.value.videoEnhancement.ambientAdaptive
+        val reset = VideoEnhancer.CUSTOM_DEFAULTS.copy(ambientAdaptive = ambient)
+        lastCustomEnhancement = reset
+        _playbackState.update { it.copy(videoEnhancement = reset) }
+        onVideoEnhancementChanged?.invoke(reset)
     }
 
     /**
@@ -521,13 +635,16 @@ class PlaybackController(
      */
     fun toggleVideoEnhancement() {
         val current = _playbackState.value.videoEnhancement
-        if (current.preset == VideoEnhancementPreset.OFF) {
-            val restore = lastEnabledEnhancement ?: VideoEnhancer.configForPreset(VideoEnhancementPreset.AUTO)
-            _playbackState.update { it.copy(videoEnhancement = restore) }
+        val next = if (current.preset == VideoEnhancementPreset.OFF) {
+            (lastEnabledEnhancement ?: VideoEnhancer.configForPreset(VideoEnhancementPreset.AUTO))
+                .copy(ambientAdaptive = current.ambientAdaptive, compareOriginal = false, splitPosition = 0f)
         } else {
-            lastEnabledEnhancement = current
-            _playbackState.update { it.copy(videoEnhancement = VideoEnhancer.configForPreset(VideoEnhancementPreset.OFF)) }
+            lastEnabledEnhancement = current.copy(compareOriginal = false, splitPosition = 0f)
+            VideoEnhancer.configForPreset(VideoEnhancementPreset.OFF)
+                .copy(ambientAdaptive = current.ambientAdaptive)
         }
+        _playbackState.update { it.copy(videoEnhancement = next) }
+        onVideoEnhancementChanged?.invoke(next)
     }
 
     fun setSleepTimerMinutes(minutes: Int?) {

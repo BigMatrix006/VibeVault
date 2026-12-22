@@ -44,6 +44,10 @@ class AppContainer(context: Context) {
     /** Zero-permission country/city detection (carrier/SIM ISO, locale, time zone). */
     val deviceRegion = DeviceRegionResolver.resolve(appContext)
     val playbackController = PlaybackController(repository).apply {
+        restoreVideoEnhancement(com.vibevault.app.core.playback.VideoEnhancementPrefs.load(prefs))
+        setVideoEnhancementPersistence { cfg ->
+            com.vibevault.app.core.playback.VideoEnhancementPrefs.save(prefs, cfg)
+        }
         setThumbnailPreloader { url ->
             Coil.imageLoader(appContext).enqueue(
                 ImageRequest.Builder(appContext)

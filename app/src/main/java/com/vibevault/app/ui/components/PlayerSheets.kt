@@ -77,7 +77,9 @@ import androidx.compose.ui.unit.dp
 import com.vibevault.app.core.model.PlaylistSummary
 import com.vibevault.app.core.model.QueueState
 import com.vibevault.app.core.model.Track
+import com.vibevault.app.core.model.AmbientLightBucket
 import com.vibevault.app.core.model.VideoEnhancementConfig
+import com.vibevault.app.core.model.VideoEnhancementEngineTier
 import com.vibevault.app.core.model.VideoEnhancementPreset
 import com.vibevault.app.core.model.VideoQuality
 import com.vibevault.app.core.playback.VideoEnhancer
@@ -391,6 +393,13 @@ fun VideoQualitySheet(
     onSelectEnhancementPreset: (VideoEnhancementPreset) -> Unit = { _ -> },
     onUpdateCustomEnhancement: (contrast: Float, saturation: Float, brightness: Float, warmth: Float, hdrBoost: Boolean) -> Unit =
         { _, _, _, _, _ -> },
+    onUpdateCustomEnhancementV2: (sharpness: Float, vibrance: Float, filmicStrength: Float, warmth: Float, hdrBoost: Boolean) -> Unit =
+        { _, _, _, _, _ -> },
+    onSetAmbientAdaptive: (Boolean) -> Unit = { _ -> },
+    onSetCompareOriginal: (compare: Boolean, splitPosition: Float) -> Unit = { _, _ -> },
+    onSetSplitPosition: (Float) -> Unit = { _ -> },
+    ambientLightBucket: AmbientLightBucket? = null,
+    engineTier: VideoEnhancementEngineTier = currentVideoEnhancementTier(),
     onResetCustomEnhancement: () -> Unit = onDismiss,
     onToggleEnhancement: () -> Unit = onDismiss,
     isOfflineTrack: Boolean = false,
@@ -410,7 +419,8 @@ fun VideoQualitySheet(
     }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = VibeColors.OnyxDeep,
+        scrimColor = Color.Black.copy(alpha = 0.28f),
+        containerColor = VibeColors.OnyxDeep.copy(alpha = 0.94f),
         contentColor = VibeColors.PlatinumBright
     ) {
         Column(
@@ -508,8 +518,14 @@ fun VideoQualitySheet(
             // and above the Full Screen button.
             VideoEnhanceSection(
                 videoEnhancement = videoEnhancement,
+                engineTier = engineTier,
+                ambientLightBucket = ambientLightBucket,
                 onSelectPreset = onSelectEnhancementPreset,
-                onUpdateCustom = onUpdateCustomEnhancement,
+                onUpdateCustomV2 = onUpdateCustomEnhancementV2,
+                onUpdateCustomLegacy = onUpdateCustomEnhancement,
+                onSetAmbientAdaptive = onSetAmbientAdaptive,
+                onSetCompareOriginal = onSetCompareOriginal,
+                onSetSplitPosition = onSetSplitPosition,
                 onResetCustom = onResetCustomEnhancement,
                 onToggleEnhancement = onToggleEnhancement
             )
@@ -646,31 +662,43 @@ fun VideoQualitySheet(
 
 
 /**
- * Rare Materials "Video Enhance" section hosted inside the Video Quality & Enhance sheet.
- * Auto chip first (Cinema HDR automatically while watching full-screen, neutral when minimized),
- * manual presets, a one-tap Enhance on/off toggle, and compact Custom tuning sliders.
+ * Rare Materials v2 "Video Enhance" section hosted inside the Video Quality & Enhance sheet.
+ * Features an honest hardware tier badge ("AGSL HDR" vs "Color Matrix"), a 3-way Off | Auto | On
+ * control, curated presets (Cinema HDR, Vivid, Night OLED, Concert Live, Custom), Ambient Adaptive
+ * room-light toggle, live Before/After Compare with draggable Split Wipe (uSplitX), and 4 Custom
+ * tuning sliders (Sharpness, Vibrance, Contrast, Warmth) + Reset.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VideoEnhanceSection(
     videoEnhancement: VideoEnhancementConfig,
+    engineTier: VideoEnhancementEngineTier,
+    ambientLightBucket: AmbientLightBucket?,
     onSelectPreset: (VideoEnhancementPreset) -> Unit,
-    onUpdateCustom: (contrast: Float, saturation: Float, brightness: Float, warmth: Float, hdrBoost: Boolean) -> Unit,
+    onUpdateCustomV2: (sharpness: Float, vibrance: Float, filmicStrength: Float, warmth: Float, hdrBoost: Boolean) -> Unit,
+    onUpdateCustomLegacy: (contrast: Float, saturation: Float, brightness: Float, warmth: Float, hdrBoost: Boolean) -> Unit,
+    onSetAmbientAdaptive: (Boolean) -> Unit,
+    onSetCompareOriginal: (compare: Boolean, splitPosition: Float) -> Unit,
+    onSetSplitPosition: (Float) -> Unit,
     onResetCustom: () -> Unit,
     onToggleEnhancement: () -> Unit
 ) {
     val haptics = LocalHapticFeedback.current
     val preset = videoEnhancement.preset
     val enhanceOn = preset != VideoEnhancementPreset.OFF
+    val isManualOn = preset != VideoEnhancementPreset.OFF && preset != VideoEnhancementPreset.AUTO
+    val isAgslTier = engineTier == VideoEnhancementEngineTier.AGSL_SHADER
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(VibeColors.SmokedGlass.copy(alpha = 0.55f))
-            .border(0.75.dp, VibeBrushes.brushedPlatinumBorder(0.38f), RoundedCornerShape(16.dp))
+            .background(VibeColors.SmokedGlass.copy(alpha = 0.62f))
+            .border(0.8.dp, VibeBrushes.brushedPlatinumBorder(0.42f), RoundedCornerShape(16.dp))
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // Header row: title + honest hardware engine badge ("AGSL HDR" vs "Color Matrix")
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -690,98 +718,282 @@ private fun VideoEnhanceSection(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            // Quick one-tap Enhance toggle: Off <-> last used preset (Auto by default).
             Surface(
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onToggleEnhancement()
-                },
-                shape = RoundedCornerShape(18.dp),
-                color = if (enhanceOn) VibeColors.Emerald else VibeColors.OnyxMid,
+                shape = RoundedCornerShape(14.dp),
+                color = VibeColors.OnyxMid.copy(alpha = 0.92f),
                 modifier = Modifier.border(
                     0.8.dp,
-                    if (enhanceOn) VibeBrushes.motherOfPearlInlay(0.6f) else VibeBrushes.brushedPlatinumBorder(0.4f),
-                    RoundedCornerShape(18.dp)
+                    if (isAgslTier && enhanceOn) VibeBrushes.motherOfPearlInlay(0.68f)
+                    else VibeBrushes.brushedPlatinumBorder(0.40f),
+                    RoundedCornerShape(14.dp)
                 )
             ) {
                 Text(
-                    text = if (enhanceOn) "Enhance On" else "Enhance Off",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (enhanceOn) Color.Black else VibeColors.PlatinumMid,
+                    text = engineTier.badgeLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(brush = VibeBrushes.motherOfPearlTextBrush),
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                 )
             }
         }
 
+        // Clean 3-way control: Off | Auto | On
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(VibeColors.OnyxDeep.copy(alpha = 0.85f))
+                .border(0.75.dp, VibeBrushes.brushedPlatinumBorder(0.35f), RoundedCornerShape(14.dp))
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            val modeItems = listOf(
+                Triple("Off", preset == VideoEnhancementPreset.OFF) {
+                    if (preset != VideoEnhancementPreset.OFF) onToggleEnhancement()
+                },
+                Triple("Auto", preset == VideoEnhancementPreset.AUTO) {
+                    onSelectPreset(VideoEnhancementPreset.AUTO)
+                },
+                Triple("On", isManualOn) {
+                    if (!isManualOn) onSelectPreset(VideoEnhancementPreset.CINEMA_HDR)
+                }
+            )
+            modeItems.forEach { (label, selected, onClick) ->
+                Surface(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClick()
+                    },
+                    shape = RoundedCornerShape(11.dp),
+                    color = if (selected) VibeColors.SmokedGlass else Color.Transparent,
+                    modifier = Modifier
+                        .weight(1f)
+                        .border(
+                            width = if (selected) 0.9.dp else 0.dp,
+                            brush = if (selected) VibeBrushes.motherOfPearlInlay(0.72f)
+                            else VibeBrushes.brushedPlatinumBorder(0f),
+                            shape = RoundedCornerShape(11.dp)
+                        )
+                ) {
+                    Text(
+                        text = label,
+                        style = if (selected) {
+                            MaterialTheme.typography.labelLarge.copy(brush = VibeBrushes.motherOfPearlTextBrush)
+                        } else {
+                            MaterialTheme.typography.labelLarge.copy(color = VibeColors.PlatinumMid)
+                        },
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp, horizontal = 6.dp)
+                    )
+                }
+            }
+        }
+
+        // Curated preset pills with Mother-of-Pearl inlay active border & haptic tick
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            VideoEnhancementPreset.MENU_OPTIONS.forEach { option ->
-                FilterChip(
-                    selected = option == preset,
+            VideoEnhancementPreset.CURATED_PRESETS.forEach { option ->
+                val selected = option == preset
+                Surface(
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSelectPreset(option)
                     },
-                    label = { Text(option.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = VibeColors.OnyxMid,
-                        labelColor = VibeColors.PlatinumMid,
-                        selectedContainerColor = VibeColors.Emerald,
-                        selectedLabelColor = Color.Black
+                    shape = RoundedCornerShape(18.dp),
+                    color = if (selected) VibeColors.OnyxDeep else VibeColors.OnyxMid.copy(alpha = 0.82f),
+                    modifier = Modifier.border(
+                        width = if (selected) 1.0.dp else 0.7.dp,
+                        brush = if (selected) VibeBrushes.motherOfPearlInlay(0.80f)
+                        else VibeBrushes.brushedPlatinumBorder(0.32f),
+                        shape = RoundedCornerShape(18.dp)
                     )
-                )
+                ) {
+                    Text(
+                        text = option.label,
+                        style = if (selected) {
+                            MaterialTheme.typography.labelLarge.copy(brush = VibeBrushes.motherOfPearlTextBrush)
+                        } else {
+                            MaterialTheme.typography.labelLarge.copy(color = VibeColors.PlatinumMid)
+                        },
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                    )
+                }
             }
         }
 
         Text(
             text = when (preset) {
                 VideoEnhancementPreset.AUTO -> "Auto: Cinema HDR while watching full-screen, neutral in the Mini-Player."
-                VideoEnhancementPreset.OFF -> "Enhancement is off."
-                VideoEnhancementPreset.CINEMA_HDR -> "Cinema HDR: richer contrast, color and a gentle HDR screen boost."
-                VideoEnhancementPreset.VIVID_CLARITY -> "Vivid: punchy contrast and color with HDR screen boost."
-                VideoEnhancementPreset.NIGHT_OLED -> "Night OLED: dimmer, warmer picture for dark rooms."
-                VideoEnhancementPreset.CUSTOM -> "Custom: tune contrast, color, brightness and warmth."
+                VideoEnhancementPreset.OFF -> "Enhancement is off (bit-exact original video)."
+                VideoEnhancementPreset.CINEMA_HDR -> "Cinema HDR: CAS crispness, filmic tone mapping & skin-safe color."
+                VideoEnhancementPreset.VIVID_CLARITY -> "Vivid: punchy local detail and vibrant color with highlight protection."
+                VideoEnhancementPreset.NIGHT_OLED -> "Night OLED: warm, eye-comfortable curve with true OLED blacks."
+                VideoEnhancementPreset.CONCERT_LIVE -> "Concert Live: crisp stage detail with protected bright stage lights."
+                VideoEnhancementPreset.CUSTOM -> "Custom: fine-tune sharpness, vibrance, contrast and warmth."
             },
             style = MaterialTheme.typography.bodySmall,
             color = VibeColors.TextSecondary
         )
 
+        // Ambient Adaptive room-light switch + live bucket badge
+        if (enhanceOn) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Ambient Adaptive",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = VibeColors.PlatinumBright,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (videoEnhancement.ambientAdaptive) {
+                            ambientLightBucket?.let { "Room light: " + it.label } ?: "Adapts to room light automatically"
+                        } else {
+                            "Fixed preset brightness & contrast"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VibeColors.TextSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Switch(
+                    checked = videoEnhancement.ambientAdaptive,
+                    onCheckedChange = { checked ->
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSetAmbientAdaptive(checked)
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.Black,
+                        checkedTrackColor = VibeColors.Emerald,
+                        uncheckedThumbColor = VibeColors.PlatinumMid,
+                        uncheckedTrackColor = VibeColors.OnyxMid
+                    )
+                )
+            }
+
+            // Before / After Compare toggle + sleek draggable Split Wipe slider
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Before / After Compare",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = VibeColors.PlatinumBright,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        val nextCompare = !videoEnhancement.compareOriginal
+                        val defaultSplit = if (nextCompare && isAgslTier) 0.5f else 0f
+                        onSetCompareOriginal(nextCompare, defaultSplit)
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (videoEnhancement.compareOriginal) VibeColors.OnyxDeep else VibeColors.OnyxMid,
+                    modifier = Modifier.border(
+                        0.85.dp,
+                        if (videoEnhancement.compareOriginal) VibeBrushes.motherOfPearlInlay(0.78f)
+                        else VibeBrushes.brushedPlatinumBorder(0.36f),
+                        RoundedCornerShape(16.dp)
+                    )
+                ) {
+                    Text(
+                        text = if (videoEnhancement.compareOriginal) "Comparing" else "Compare",
+                        style = if (videoEnhancement.compareOriginal) {
+                            MaterialTheme.typography.labelMedium.copy(brush = VibeBrushes.motherOfPearlTextBrush)
+                        } else {
+                            MaterialTheme.typography.labelMedium.copy(color = VibeColors.PlatinumMid)
+                        },
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            if (videoEnhancement.compareOriginal && isAgslTier) {
+                EnhancementSlider(
+                    label = "Split Wipe (Original | Enhanced)",
+                    value = videoEnhancement.splitPosition,
+                    range = VideoEnhancer.SPLIT_MIN..VideoEnhancer.SPLIT_MAX,
+                    valueText = (videoEnhancement.splitPosition * 100f).roundToInt().toString() + "%",
+                    onChange = { onSetSplitPosition(it) }
+                )
+            }
+        }
+
+        // 4 Tactile Sliders when Custom is selected: Sharpness, Vibrance, Contrast, Warmth + Reset
         if (preset == VideoEnhancementPreset.CUSTOM) {
             val custom = videoEnhancement
             EnhancementSlider(
+                label = "Sharpness",
+                value = custom.sharpness,
+                range = VideoEnhancer.SHARPNESS_MIN..VideoEnhancer.SHARPNESS_MAX,
+                valueText = (custom.sharpness * 100f).roundToInt().toString() + "%",
+                onChange = {
+                    onUpdateCustomV2(it, custom.vibrance, custom.filmicStrength, custom.warmth, custom.hdrBoost)
+                }
+            )
+            EnhancementSlider(
+                label = "Vibrance",
+                value = custom.vibrance,
+                range = VideoEnhancer.VIBRANCE_MIN..VideoEnhancer.VIBRANCE_MAX,
+                valueText = (if (custom.vibrance > 0f) "+" else "") + (custom.vibrance * 100f).roundToInt() + "%",
+                onChange = {
+                    onUpdateCustomV2(custom.sharpness, it, custom.filmicStrength, custom.warmth, custom.hdrBoost)
+                }
+            )
+            EnhancementSlider(
                 label = "Contrast",
-                value = custom.contrast,
-                range = VideoEnhancer.CONTRAST_MIN..VideoEnhancer.CONTRAST_MAX,
-                valueText = (custom.contrast * 100f).roundToInt().toString() + "%",
-                onChange = { onUpdateCustom(it, custom.saturation, custom.brightness, custom.warmth, custom.hdrBoost) }
-            )
-            EnhancementSlider(
-                label = "Color",
-                value = custom.saturation,
-                range = VideoEnhancer.SATURATION_MIN..VideoEnhancer.SATURATION_MAX,
-                valueText = (custom.saturation * 100f).roundToInt().toString() + "%",
-                onChange = { onUpdateCustom(custom.contrast, it, custom.brightness, custom.warmth, custom.hdrBoost) }
-            )
-            EnhancementSlider(
-                label = "Brightness",
-                value = custom.brightness,
-                range = VideoEnhancer.BRIGHTNESS_MIN..VideoEnhancer.BRIGHTNESS_MAX,
-                valueText = (if (custom.brightness > 0f) "+" else "") + custom.brightness.roundToInt(),
-                onChange = { onUpdateCustom(custom.contrast, custom.saturation, it, custom.warmth, custom.hdrBoost) }
+                value = custom.filmicStrength,
+                range = VideoEnhancer.FILMIC_MIN..VideoEnhancer.FILMIC_MAX,
+                valueText = (custom.filmicStrength * 100f).roundToInt().toString() + "%",
+                onChange = {
+                    onUpdateCustomV2(custom.sharpness, custom.vibrance, it, custom.warmth, custom.hdrBoost)
+                }
             )
             EnhancementSlider(
                 label = "Warmth",
                 value = custom.warmth,
                 range = VideoEnhancer.WARMTH_MIN..VideoEnhancer.WARMTH_MAX,
                 valueText = (if (custom.warmth > 0f) "+" else "") + (custom.warmth * 100f).roundToInt(),
-                onChange = { onUpdateCustom(custom.contrast, custom.saturation, custom.brightness, it, custom.hdrBoost) }
+                onChange = {
+                    onUpdateCustomV2(custom.sharpness, custom.vibrance, custom.filmicStrength, it, custom.hdrBoost)
+                    if (!isAgslTier) {
+                        onUpdateCustomLegacy(custom.contrast, custom.saturation, custom.brightness, it, custom.hdrBoost)
+                    }
+                }
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -800,7 +1012,7 @@ private fun VideoEnhanceSection(
                     checked = custom.hdrBoost,
                     onCheckedChange = { checked ->
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onUpdateCustom(custom.contrast, custom.saturation, custom.brightness, custom.warmth, checked)
+                        onUpdateCustomV2(custom.sharpness, custom.vibrance, custom.filmicStrength, custom.warmth, checked)
                     },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.Black,
