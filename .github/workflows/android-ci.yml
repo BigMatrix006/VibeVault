@@ -62,7 +62,17 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run unit tests and assemble debug APK
-        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon --stacktrace
+        run: |
+          set +e
+          ./gradlew testDebugUnitTest assembleDebug --warning-mode=fail --no-daemon --stacktrace
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "Gradle failed with status $status; retrying once"
+            sleep 15
+            ./gradlew testDebugUnitTest assembleDebug --warning-mode=fail --no-daemon --stacktrace
+            status=$?
+          fi
+          exit "$status"
 
       - name: Verify APK (compliance & integrity gate)
         run: bash scripts/verify_apk.sh app/build/outputs/apk/debug/app-debug.apk
