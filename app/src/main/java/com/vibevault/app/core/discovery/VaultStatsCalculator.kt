@@ -1,4 +1,4 @@
-package com.vibevault.app.feature.discovery
+package com.vibevault.app.core.discovery
 
 import com.vibevault.app.core.model.PlaylistSummary
 import com.vibevault.app.core.model.Track

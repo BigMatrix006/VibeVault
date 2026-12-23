@@ -3,8 +3,8 @@ package com.vibevault.app
 import com.vibevault.app.core.model.PlaylistSummary
 import com.vibevault.app.core.model.Track
 import com.vibevault.app.core.model.TrackSource
-import com.vibevault.app.feature.discovery.SimilarVibesEngine
-import com.vibevault.app.feature.discovery.VaultStatsCalculator
+import com.vibevault.app.core.discovery.SimilarVibesEngine
+import com.vibevault.app.core.discovery.VaultStatsCalculator
 import com.vibevault.app.feature.search.SmartRecentSearches
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

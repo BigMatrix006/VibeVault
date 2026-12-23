@@ -1,4 +1,4 @@
-package com.vibevault.app.feature.discovery
+package com.vibevault.app.core.discovery
 
 import com.vibevault.app.core.model.SmartMix
 import com.vibevault.app.core.model.Track
@@ -61,7 +61,7 @@ object SimilarVibesEngine {
                 .thenBy { it.first.title.lowercase() }
         ).map { it.first }
 
-        return SmartMixGenerator.diversifyArtists(scored).take(limit)
+        return ArtistDiversifier.diversifyArtists(scored).take(limit)
     }
 
     /**

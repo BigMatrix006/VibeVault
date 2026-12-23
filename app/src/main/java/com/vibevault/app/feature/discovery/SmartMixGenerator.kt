@@ -1,5 +1,6 @@
 package com.vibevault.app.feature.discovery
 
+import com.vibevault.app.core.discovery.ArtistDiversifier
 import com.vibevault.app.core.model.DiscoveryUiState
 import com.vibevault.app.core.model.SmartMix
 import com.vibevault.app.core.model.Track
@@ -140,31 +141,7 @@ object SmartMixGenerator {
      * Reorders tracks to avoid consecutive songs by the same artist (and prefers spacing beyond
      * the previous two artists when alternatives exist) so mixes never feel repetitive.
      */
-    fun diversifyArtists(tracks: List<Track>): List<Track> {
-        if (tracks.size <= 2) return tracks
-        val remaining = tracks.toMutableList()
-        val result = mutableListOf<Track>()
-        while (remaining.isNotEmpty()) {
-            val lastArtist = result.lastOrNull()?.artist?.trim()?.lowercase()
-            val secondLastArtist = if (result.size >= 2) {
-                result[result.size - 2].artist.trim().lowercase()
-            } else {
-                null
-            }
-            val wideSpacedIdx = remaining.indexOfFirst {
-                val a = it.artist.trim().lowercase()
-                a != lastArtist && a != secondLastArtist
-            }
-            val nextIdx = if (wideSpacedIdx >= 0) {
-                wideSpacedIdx
-            } else {
-                remaining.indexOfFirst { it.artist.trim().lowercase() != lastArtist }
-            }
-            val chosenIdx = if (nextIdx >= 0) nextIdx else 0
-            result += remaining.removeAt(chosenIdx)
-        }
-        return result
-    }
+    fun diversifyArtists(tracks: List<Track>): List<Track> = ArtistDiversifier.diversifyArtists(tracks)
 
     private fun buildQuickPicks(
         likedTracks: List<Track>,

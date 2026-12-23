@@ -29,21 +29,21 @@ if [[ -n "$AAPT2" ]]; then
   echo "$BADGING" | grep -q "targetSdkVersion:'35'" || { echo "[FAIL] Expected targetSdk 35"; exit 1; }
   echo "[PASS] APK metadata verified (com.vibevault.app, minSdk=26, targetSdk=35)"
 
-  for perm in READ_MEDIA_AUDIO READ_EXTERNAL_STORAGE WRITE_EXTERNAL_STORAGE MANAGE_EXTERNAL_STORAGE FOREGROUND_SERVICE_MEDIA_PLAYBACK; do
+  for perm in READ_MEDIA_AUDIO READ_EXTERNAL_STORAGE WRITE_EXTERNAL_STORAGE MANAGE_EXTERNAL_STORAGE; do
     if echo "$BADGING" | grep -q "android.permission.$perm"; then
       echo "[FAIL] Forbidden/unused permission found in APK: $perm"
       exit 1
     fi
   done
-  echo "[PASS] Zero forbidden local-storage or background-media permissions in compiled APK"
+  echo "[PASS] Zero forbidden local-storage permissions in compiled APK"
 
-  for perm in INTERNET ACCESS_NETWORK_STATE; do
+  for perm in INTERNET ACCESS_NETWORK_STATE FOREGROUND_SERVICE FOREGROUND_SERVICE_MEDIA_PLAYBACK; do
     if ! echo "$BADGING" | grep -q "android.permission.$perm"; then
       echo "[FAIL] Missing required permission in APK: $perm"
       exit 1
     fi
   done
-  echo "[PASS] Required online YouTube permissions verified"
+  echo "[PASS] Required online YouTube and media-playback foreground permissions verified"
 else
   echo "[WARN] aapt2 not found; falling back to zip integrity check"
   unzip -tq "$APK_PATH"

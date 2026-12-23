@@ -84,6 +84,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.DisposableEffect
+import android.content.ComponentName
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.vibevault.app.core.playback.VibePlaybackService
 import com.vibevault.app.core.entitlement.EntitlementManager
 import com.vibevault.app.core.entitlement.DownloadEligibility
 import com.vibevault.app.core.entitlement.SubscriptionTier
@@ -100,6 +104,16 @@ fun VibeVaultApp(container: AppContainer) {
     val scope = rememberCoroutineScope()
     val playbackState by container.playbackController.playbackState.collectAsStateWithLifecycle()
     val queueState by container.playbackController.queueState.collectAsStateWithLifecycle()
+    val playbackServiceContext = LocalContext.current
+    DisposableEffect(playbackServiceContext) {
+        VibePlaybackService.ensureStarted(playbackServiceContext)
+        val sessionToken = SessionToken(
+            playbackServiceContext,
+            ComponentName(playbackServiceContext, VibePlaybackService::class.java)
+        )
+        val controllerFuture = MediaController.Builder(playbackServiceContext, sessionToken).buildAsync()
+        onDispose { MediaController.releaseFuture(controllerFuture) }
+    }
 
     val likedTracks by container.repository.observeLikedTracks().collectAsStateWithLifecycle(initialValue = emptyList())
     val recentlyPlayed by container.repository.observeRecentlyPlayed(25).collectAsStateWithLifecycle(initialValue = emptyList())

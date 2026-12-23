@@ -462,6 +462,16 @@ class PlaybackController(
         }
         preWarmUpcomingTracks()
     }
+
+    fun setRepeatMode(mode: RepeatMode) {
+        _playbackState.update { it.copy(repeatMode = mode) }
+        preWarmUpcomingTracks()
+    }
+
+    fun setShuffleEnabled(enabled: Boolean) {
+        if (_playbackState.value.shuffleEnabled == enabled) return
+        toggleShuffle()
+    }
     fun setPlaybackSpeed(speed: Float) {
         val normalized = normalizePlaybackSpeed(speed)
         _playbackState.update { it.copy(playbackSpeed = normalized) }

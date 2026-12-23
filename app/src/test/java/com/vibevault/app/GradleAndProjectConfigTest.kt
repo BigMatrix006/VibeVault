@@ -114,14 +114,18 @@ class GradleAndProjectConfigTest {
 
     @Test
     fun appBuild_usesPureYouTubeDependenciesAndExportsRoomSchemas() {
-        for (dep in listOf("libs.youtube.player.core", "libs.androidx.room.runtime", "libs.okhttp", "libs.kotlinx.serialization.json", "libs.coil.compose", "libs.androidx.palette.ktx", "libs.junit")) {
+        for (dep in listOf("libs.youtube.player.core", "libs.androidx.room.runtime", "libs.okhttp", "libs.kotlinx.serialization.json", "libs.coil.compose", "libs.androidx.palette.ktx", "libs.junit", "libs.androidx.media3.common", "libs.androidx.media3.session")) {
             assertTrue("app build missing " + dep, appGradle.contains(dep))
         }
         assertTrue(appGradle.contains("room.schemaLocation"))
         val catalog = File(root, "gradle/libs.versions.toml").readText()
-        for (legacy in listOf("audius", "media3", "exoplayer")) {
+        for (legacy in listOf("audius", "exoplayer")) {
             assertFalse("Legacy dependency " + legacy, appGradle.contains(legacy, true) || catalog.contains(legacy, true))
         }
+        assertTrue(catalog.contains("androidx.media3"))
+        assertTrue(catalog.contains("media3-common"))
+        assertTrue(catalog.contains("media3-session"))
+        assertTrue(catalog.contains("1.5.1"))
         assertTrue(catalog.contains("com.pierfrancescosoffritti.androidyoutubeplayer"))
     }
 
