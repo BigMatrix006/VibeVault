@@ -7,6 +7,7 @@ import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.UUID
 
 @Serializable
 data class AgentMessage(
@@ -36,12 +37,22 @@ data class AgentLongTermMemory(
     val rememberedFacts: List<String> = emptyList(),
     val lastRecommendedTrackIds: List<String> = emptyList(),
     val messages: List<AgentMessage> = emptyList(),
-    val interactionCount: Int = 0
+    val interactionCount: Int = 0,
+    /** Learned preference rules, stored as structured data (never injected as raw instructions). */
+    val heuristics: List<LearnedHeuristic> = emptyList()
 ) {
     val accountId: String get() = profile.accountId
     val displayName: String get() = profile.displayName
     val accountHandle: String get() = profile.accountHandle
 }
+
+@Serializable
+data class LearnedHeuristic(
+    val id: String,
+    val domain: String,
+    val rule: String,
+    val timestampMs: Long
+)
 
 /** Minimal key/value pointer abstraction so the store is testable on the plain JVM. */
 interface ActiveAccountPointer {
@@ -148,7 +159,10 @@ class AgentMemoryStore(
             memory = memory.copy(
                 favoriteArtists = (memory.favoriteArtists + previous.favoriteArtists).distinctBy { it.lowercase() },
                 favoriteMoods = (memory.favoriteMoods + previous.favoriteMoods).distinctBy { it.lowercase() },
-                rememberedFacts = (memory.rememberedFacts + previous.rememberedFacts).distinct()
+                rememberedFacts = (memory.rememberedFacts + previous.rememberedFacts).distinct(),
+                heuristics = (previous.heuristics + memory.heuristics)
+                    .distinctBy { it.domain.lowercase() + "\u0000" + it.rule.lowercase() }
+                    .takeLast(MAX_HEURISTICS)
             )
         }
         pointer.set(id)
@@ -182,6 +196,38 @@ class AgentMemoryStore(
         mem.copy(favoriteMoods = list.take(MAX_MOODS))
     }
 
+    /**
+     * Adds a learned heuristic for the active account. Domain and rule are stripped of control
+     * characters, whitespace-collapsed and trimmed; the rule is capped at [MAX_HEURISTIC_RULE_CHARS]
+     * characters. An identical domain + rule (case-insensitive) is refreshed instead of duplicated.
+     * The list keeps the latest [MAX_HEURISTICS] entries. Returns the stored heuristic, or null when
+     * the cleaned rule is empty. Persisted atomically via [save].
+     */
+    fun addHeuristic(domain: String, rule: String, timestampMs: Long = System.currentTimeMillis()): LearnedHeuristic? =
+        synchronized(lock) {
+            val cleanRule = cleanHeuristicText(rule).take(MAX_HEURISTIC_RULE_CHARS).trim()
+            if (cleanRule.isEmpty()) return@synchronized null
+            val cleanDomain = cleanHeuristicText(domain).take(MAX_HEURISTIC_DOMAIN_CHARS).trim().ifEmpty { DEFAULT_HEURISTIC_DOMAIN }
+            val heuristic = LearnedHeuristic(UUID.randomUUID().toString(), cleanDomain, cleanRule, timestampMs)
+            val current = loadActive()
+            val kept = current.heuristics.filterNot {
+                it.domain.equals(cleanDomain, ignoreCase = true) && it.rule.equals(cleanRule, ignoreCase = true)
+            }
+            save(current.copy(heuristics = (kept + heuristic).takeLast(MAX_HEURISTICS)))
+            heuristic
+        }
+
+    /** Removes a learned heuristic from the active account. Returns true when one was removed. */
+    fun removeHeuristic(id: String): Boolean = synchronized(lock) {
+        val current = loadActive()
+        val remaining = current.heuristics.filterNot { it.id == id }
+        if (remaining.size == current.heuristics.size) return@synchronized false
+        save(current.copy(heuristics = remaining))
+        true
+    }
+
+    fun heuristics(): List<LearnedHeuristic> = loadActive().heuristics
+
     private fun fileFor(accountId: String): File = File(rootDir, sanitizeAccountId(accountId) + ".json")
 
     private fun defaultMemory(accountId: String): AgentLongTermMemory =
@@ -194,6 +240,18 @@ class AgentMemoryStore(
         const val MAX_PERSISTED_MESSAGES = 40
         private const val MAX_ARTISTS = 25
         private const val MAX_MOODS = 15
+        const val MAX_HEURISTICS = 100
+        const val MAX_HEURISTIC_RULE_CHARS = 200
+        const val MAX_HEURISTIC_DOMAIN_CHARS = 40
+        const val DEFAULT_HEURISTIC_DOMAIN = "general"
+
+        /** Strips ISO control characters and collapses whitespace; heuristics are untrusted user data. */
+        fun cleanHeuristicText(raw: String): String =
+            raw.map { if (it.isISOControl()) ' ' else it }
+                .filterNot { Character.getType(it) == Character.FORMAT.toInt() }
+                .joinToString("")
+                .replace(Regex("\\s+"), " ")
+                .trim()
 
         fun guestProfile() = AccountProfile(GUEST_ACCOUNT_ID, "Guest", "")
 
