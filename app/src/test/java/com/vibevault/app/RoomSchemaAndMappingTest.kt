@@ -202,6 +202,8 @@ class RoomSchemaAndMappingTest {
         val latest = schemaDir.listFiles()!!.mapNotNull { it.name.removeSuffix(".json").toIntOrNull() }.max()
         assertEquals(latest, version)
         assertTrue(src.contains("exportSchema = true"))
+        assertTrue(src.contains(".addMigrations(MIGRATION_1_2)"))
+        assertFalse(src.contains("fallbackToDestructiveMigration"))
     }
 
     @Test

@@ -17,7 +17,7 @@ object VibeColors {
     val SmokedGlass = Color(0xFF181C24)
     val PlatinumBright = Color(0xFFF8FAFC)
     val PlatinumMid = Color(0xFFCBD5E1)
-    val PlatinumSlate = Color(0xFF64748B)
+    val PlatinumSlate = Color(0xFF8A9BB0)
     val PearlWarm = Color(0xFFFFFDF9)
     val PearlMist = Color(0xFFDCEEF2)
     val PearlLavender = Color(0xFFF3EEF8)
@@ -36,14 +36,14 @@ object VibeColors {
 
     val TextPrimary = Color(0xFFF6F6FA)
     val TextSecondary = Color(0xFFA1A1B5)
-    val TextMuted = Color(0xFF6E6E82)
+    val TextMuted = Color(0xFF8E8EA2)
 }
 
 private val VibeDarkColorScheme = darkColorScheme(
     primary = VibeColors.Emerald,
     onPrimary = Color(0xFF04140A),
     secondary = VibeColors.VaultViolet,
-    onSecondary = Color.White,
+    onSecondary = VibeColors.ObsidianBg,
     tertiary = VibeColors.YouTubeCrimson,
     background = VibeColors.ObsidianBg,
     onBackground = VibeColors.TextPrimary,

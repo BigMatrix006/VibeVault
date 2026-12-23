@@ -163,6 +163,8 @@ class ResourcesManifestAndEntryPointsTest {
         val activity = elements(doc, "activity").single()
         assertEquals(".MainActivity", activity.android("name"))
         assertEquals("true", activity.android("exported"))
+        assertEquals("", activity.android("supportsPictureInPicture"))
+        assertFalse(File(main, "AndroidManifest.xml").readText().contains("supportsPictureInPicture"))
         val actions = elements(doc, "action").map { it.android("name") }
         val categories = elements(doc, "category").map { it.android("name") }
         assertTrue("android.intent.action.MAIN" in actions)
@@ -170,11 +172,25 @@ class ResourcesManifestAndEntryPointsTest {
     }
 
     @Test
-    fun manifest_hasOnlyNetworkPermissionsAndNoBackgroundServices() {
+    fun manifest_declaresNetworkAndMediaPlaybackForegroundService() {
         val doc = parse(File(main, "AndroidManifest.xml"))
         val perms = elements(doc, "uses-permission").map { it.android("name") }.toSet()
-        assertEquals(setOf("android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE"), perms)
-        assertTrue(elements(doc, "service").isEmpty())
+        assertEquals(
+            setOf(
+                "android.permission.INTERNET",
+                "android.permission.ACCESS_NETWORK_STATE",
+                "android.permission.FOREGROUND_SERVICE",
+                "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+                "android.permission.POST_NOTIFICATIONS"
+            ),
+            perms
+        )
+        val service = elements(doc, "service").single()
+        assertEquals(".core.playback.VibePlaybackService", service.android("name"))
+        assertEquals("true", service.android("exported"))
+        assertEquals("mediaPlayback", service.android("foregroundServiceType"))
+        val actions = elements(doc, "action").map { it.android("name") }
+        assertTrue("androidx.media3.session.MediaSessionService" in actions)
         assertTrue(elements(doc, "receiver").isEmpty())
         assertTrue(elements(doc, "provider").isEmpty())
         assertEquals("false", elements(doc, "application").single().android("usesCleartextTraffic"))

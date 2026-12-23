@@ -98,6 +98,8 @@ dependencies {
     implementation(libs.youtube.player.core)
     implementation(libs.billing.ktx)
     implementation(libs.androidx.webkit)
+    implementation(libs.androidx.media3.common)
+    implementation(libs.androidx.media3.session)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

@@ -66,8 +66,16 @@ if grep -RnE '(onClick|onDismiss|onDismissRequest|onValueChange|onCheckedChange)
 else pass "Zero empty onClick / clickable lambdas"; fi
 
 # 9. Legacy leftovers
-if grep -RniE 'audius|media3|exoplayer|MediaStore\.Audio' app/src/main app/build.gradle.kts gradle/libs.versions.toml >/dev/null; then fail "Audius/Media3/MediaStore leftovers found"
-else pass "Zero Audius / Media3 / MediaStore leftovers"; fi
+if grep -RniE 'audius|exoplayer|MediaStore\.Audio' app/src/main app/build.gradle.kts gradle/libs.versions.toml >/dev/null; then fail "Audius/ExoPlayer/MediaStore leftovers found"
+else pass "Zero Audius / ExoPlayer / MediaStore leftovers"; fi
+if grep -q 'androidx.media3:media3-common:1.5.1\|media3-common' gradle/libs.versions.toml && \
+   grep -q 'media3-session' gradle/libs.versions.toml && \
+   grep -q 'libs.androidx.media3.common' app/build.gradle.kts && \
+   grep -q 'libs.androidx.media3.session' app/build.gradle.kts && \
+   grep -q 'VibePlaybackService' app/src/main/AndroidManifest.xml && \
+   grep -q 'FOREGROUND_SERVICE_MEDIA_PLAYBACK' app/src/main/AndroidManifest.xml; then
+  pass "Media3 1.5.1 session playback service is declared"
+else fail "Media3 playback service wiring missing"; fi
 
 if [[ "$FAIL" == "0" ]]; then echo "=== PROJECT INTEGRITY CHECKS PASSED ==="; else echo "=== PROJECT INTEGRITY CHECKS FAILED ==="; fi
 exit "$FAIL"

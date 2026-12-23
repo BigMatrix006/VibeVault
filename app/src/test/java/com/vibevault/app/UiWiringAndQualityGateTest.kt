@@ -62,13 +62,17 @@ class UiWiringAndQualityGateTest {
     }
 
     @Test
-    fun zeroAudiusMedia3OrScrapingLeftovers() {
-        val hits = scan(Regex("""(?i)audius|media3|exoplayer|foreground.?service|innertube|yt-dlp|MediaStore"""))
+    fun zeroAudiusOrScrapingLeftoversAndMedia3SessionIsWired() {
+        val hits = scan(Regex("""(?i)audius|exoplayer|innertube|yt-dlp|MediaStore"""))
         assertEquals("Found legacy/forbidden leftovers: " + hits, emptyList<String>(), hits)
 
         val manifest = File(mainSrc, "AndroidManifest.xml").readText()
         assertTrue(manifest.contains("android.permission.INTERNET"))
-        assertTrue("Background playback service must not be declared", !manifest.contains("<service"))
+        assertTrue(manifest.contains("android.permission.FOREGROUND_SERVICE"))
+        assertTrue(manifest.contains("android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"))
+        assertTrue(manifest.contains("android:foregroundServiceType=\"mediaPlayback\""))
+        assertTrue(manifest.contains(".core.playback.VibePlaybackService"))
+        assertTrue(manifest.contains("<service"))
     }
 
     @Test

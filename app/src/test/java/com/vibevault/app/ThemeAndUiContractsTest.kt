@@ -85,6 +85,49 @@ class ThemeAndUiContractsTest {
     }
 
     @Test
+    fun textMuted_meetsWcagAaOnDarkSurfaces() {
+        assertEquals(Color(0xFF8E8EA2), VibeColors.TextMuted)
+        for (bg in listOf(VibeColors.ObsidianBg, VibeColors.SurfaceLow, VibeColors.SurfaceCard)) {
+            assertTrue(
+                "Muted text contrast " + contrast(VibeColors.TextMuted, bg) + " on " + bg,
+                contrast(VibeColors.TextMuted, bg) >= 4.5
+            )
+        }
+        assertTrue(
+            "Muted text must remain dimmer than secondary text",
+            luminance(VibeColors.TextSecondary) > luminance(VibeColors.TextMuted)
+        )
+    }
+
+    @Test
+    fun platinumSlate_meetsWcagAaOnObsidianAndCards() {
+        assertEquals(Color(0xFF8A9BB0), VibeColors.PlatinumSlate)
+        for (bg in listOf(VibeColors.ObsidianBg, VibeColors.SurfaceLow, VibeColors.SurfaceCard)) {
+            assertTrue(
+                "PlatinumSlate contrast " + contrast(VibeColors.PlatinumSlate, bg) + " on " + bg,
+                contrast(VibeColors.PlatinumSlate, bg) >= 4.5
+            )
+        }
+        assertTrue(luminance(VibeColors.PlatinumBright) > luminance(VibeColors.PlatinumMid))
+        assertTrue(luminance(VibeColors.PlatinumMid) > luminance(VibeColors.PlatinumSlate))
+    }
+
+    @Test
+    fun onSecondary_obsidianOnVaultVioletMeetsWcagAa() {
+        val theme = listOf(
+            File("src/main/java/com/vibevault/app/ui/theme/Theme.kt"),
+            File("app/src/main/java/com/vibevault/app/ui/theme/Theme.kt")
+        ).first { it.isFile }.readText()
+        assertTrue(theme.contains("onSecondary = VibeColors.ObsidianBg"))
+        assertTrue(
+            "onSecondary contrast " + contrast(VibeColors.ObsidianBg, VibeColors.VaultViolet),
+            contrast(VibeColors.ObsidianBg, VibeColors.VaultViolet) >= 4.5
+        )
+        assertTrue(luminance(VibeColors.TextPrimary) > luminance(VibeColors.TextSecondary))
+        assertTrue(luminance(VibeColors.TextSecondary) > luminance(VibeColors.TextMuted))
+    }
+
+    @Test
     fun dynamicPalette_fallsBackForMissingArtworkAndCachesByUrl() {
         val src = listOf(
             File("src/main/java/com/vibevault/app/ui/theme/DynamicPalette.kt"),

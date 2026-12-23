@@ -16,6 +16,7 @@ coroutines = "1.9.0"
 youtubePlayer = "13.1.0"
 billing = "9.2.1"
 webkit = "1.15.0"
+media3 = "1.5.1"
 junit = "4.13.2"
 
 [libraries]
@@ -47,6 +48,8 @@ youtube-player-core = { group = "com.pierfrancescosoffritti.androidyoutubeplayer
 
 billing-ktx = { group = "com.android.billingclient", name = "billing", version.ref = "billing" }
 androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
+androidx-media3-common = { group = "androidx.media3", name = "media3-common", version.ref = "media3" }
+androidx-media3-session = { group = "androidx.media3", name = "media3-session", version.ref = "media3" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
