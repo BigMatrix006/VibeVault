@@ -11,6 +11,7 @@ import com.vibevault.app.VibeVaultApplication
  * Foreground [MediaSessionService] that keeps VibeVault playback controllable from the system
  * media notification, lock screen, Bluetooth, and other Media3 controllers while the UI is backgrounded.
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class VibePlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null

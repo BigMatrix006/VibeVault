@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
  * System media controls, notifications, and connected controllers drive the same YouTube / offline
  * playback pipeline the Compose UI already uses.
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class PlaybackControllerMedia3Player(
     private val playbackController: PlaybackController,
     looper: Looper = Looper.getMainLooper()

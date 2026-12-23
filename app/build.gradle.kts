@@ -64,6 +64,18 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+
+    lint {
+        warningsAsErrors = true
+        abortOnError = true
+        disable += setOf(
+            "GradleDependency",
+            "AndroidGradlePluginVersion",
+            "ObsoleteLintCustomCheck",
+            // Depends on whichever SDK platforms are installed on the machine/CI runner.
+            "OldTargetApi"
+        )
+    }
 }
 
 ksp {

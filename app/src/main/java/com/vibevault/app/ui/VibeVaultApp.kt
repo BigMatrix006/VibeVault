@@ -100,6 +100,7 @@ import com.vibevault.app.core.onboarding.OnboardingManager
 import com.vibevault.app.ui.onboarding.OnboardingOverlay
 
 @Composable
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 fun VibeVaultApp(container: AppContainer) {
     val scope = rememberCoroutineScope()
     val playbackState by container.playbackController.playbackState.collectAsStateWithLifecycle()

@@ -38,6 +38,12 @@ struct YouTubePlayerView: UIViewRepresentable {
         }
     }
 
+    static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "vibe")
+        webView.navigationDelegate = nil
+        coordinator.webView = nil
+    }
+
     final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         var onReady: () -> Void
         var onEnded: () -> Void
@@ -53,6 +59,10 @@ struct YouTubePlayerView: UIViewRepresentable {
         }
 
         func load(videoId: String, playing: Bool) {
+            guard videoId.range(of: "^[A-Za-z0-9_-]{11}$", options: .regularExpression) != nil else {
+                onError("Invalid YouTube video ID.")
+                return
+            }
             self.videoId = videoId
             self.isPlaying = playing
             let html = """
@@ -105,7 +115,7 @@ struct YouTubePlayerView: UIViewRepresentable {
             (function() {
               var frame = document.getElementById('player');
               if (!frame || !frame.contentWindow) { return; }
-              frame.contentWindow.postMessage(JSON.stringify({event:'command', func:'\(command)', args:[]}), '*');
+              frame.contentWindow.postMessage(JSON.stringify({event:'command', func:'\(command)', args:[]}), 'https://www.youtube.com');
             })();
             """
             webView?.evaluateJavaScript(js, completionHandler: nil)

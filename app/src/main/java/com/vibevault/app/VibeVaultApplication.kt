@@ -73,6 +73,7 @@ class VibeVaultApplication : Application(), ImageLoaderFactory {
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    @androidx.webkit.WebViewCompat.ExperimentalAsyncStartUp
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
@@ -86,6 +87,7 @@ class VibeVaultApplication : Application(), ImageLoaderFactory {
      * provider off the critical path, then preconnects the default WebView profile to youtube.com
      * (DNS + TLS only). Feature-gated and fully guarded; unsupported WebView providers are a no-op.
      */
+    @androidx.webkit.WebViewCompat.ExperimentalAsyncStartUp
     private fun warmUpYouTubeWebView() {
         runCatching {
             val config = androidx.webkit.WebViewStartUpConfig.Builder(java.util.concurrent.Executors.newSingleThreadExecutor()).build()
@@ -93,6 +95,7 @@ class VibeVaultApplication : Application(), ImageLoaderFactory {
                 this,
                 config,
                 object : androidx.webkit.WebViewCompat.WebViewStartUpCallback {
+                    @androidx.webkit.Profile.ExperimentalPreconnect
                     override fun onSuccess(result: androidx.webkit.WebViewStartUpResult) {
                         preconnectYouTubeProfile()
                     }
@@ -101,6 +104,7 @@ class VibeVaultApplication : Application(), ImageLoaderFactory {
         }
     }
 
+    @androidx.webkit.Profile.ExperimentalPreconnect
     private fun preconnectYouTubeProfile() {
         runCatching {
             if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.MULTI_PROFILE)) return
