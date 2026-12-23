@@ -86,6 +86,7 @@ class VibeVaultApplication : Application(), ImageLoaderFactory {
      * provider off the critical path, then preconnects the default WebView profile to youtube.com
      * (DNS + TLS only). Feature-gated and fully guarded; unsupported WebView providers are a no-op.
      */
+    @androidx.annotation.OptIn(androidx.webkit.WebViewCompat.ExperimentalAsyncStartUp::class)
     private fun warmUpYouTubeWebView() {
         runCatching {
             val config = androidx.webkit.WebViewStartUpConfig.Builder(java.util.concurrent.Executors.newSingleThreadExecutor()).build()
@@ -101,6 +102,7 @@ class VibeVaultApplication : Application(), ImageLoaderFactory {
         }
     }
 
+    @androidx.annotation.OptIn(androidx.webkit.Profile.ExperimentalPreconnect::class)
     private fun preconnectYouTubeProfile() {
         runCatching {
             if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.MULTI_PROFILE)) return

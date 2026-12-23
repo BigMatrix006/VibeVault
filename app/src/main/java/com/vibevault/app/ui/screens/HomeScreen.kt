@@ -79,6 +79,7 @@ fun HomeScreen(
     }
 
     val quickPicks = discoveryState.quickPicks.take(6)
+    val discoveryError = discoveryState.error
 
     LazyColumn(
         modifier = Modifier
@@ -274,7 +275,7 @@ fun HomeScreen(
                     }
                 }
             }
-        } else if (discoveryState.error != null && trendingTracks.isEmpty()) {
+        } else if (discoveryError != null && trendingTracks.isEmpty()) {
             item {
                 Surface(
                     modifier = Modifier
@@ -294,7 +295,7 @@ fun HomeScreen(
                             color = VibeColors.TextPrimary
                         )
                         Text(
-                            text = discoveryState.error,
+                            text = discoveryError,
                             style = MaterialTheme.typography.bodyMedium,
                             color = VibeColors.TextSecondary
                         )

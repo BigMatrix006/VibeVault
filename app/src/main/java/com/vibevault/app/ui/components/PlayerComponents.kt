@@ -1903,9 +1903,10 @@ private fun FullScreenVideoOverlay(
                     Spacer(modifier = Modifier.height(6.dp))
 
                     // Secondary pill row: Save to Vault, Speed/Sleep Timer, Video Quality, and Up Next — single-line, zero wrapping.
+                    val sleepTimerRemainingMs = playbackState.sleepTimerRemainingMs
                     val speedSleepActive = kotlin.math.abs(playbackState.playbackSpeed - 1.0f) > 0.01f ||
                         playbackState.sleepTimerEndOfTrack ||
-                        playbackState.sleepTimerRemainingMs != null
+                        sleepTimerRemainingMs != null
                     val speedLabel = if (kotlin.math.abs(playbackState.playbackSpeed - 1.0f) < 0.01f) {
                         "1×"
                     } else {
@@ -1913,8 +1914,8 @@ private fun FullScreenVideoOverlay(
                     }
                     val speedSleepLabel = when {
                         playbackState.sleepTimerEndOfTrack -> "$speedLabel • EOT"
-                        playbackState.sleepTimerRemainingMs != null && playbackState.sleepTimerRemainingMs > 0L -> {
-                            val mins = ((playbackState.sleepTimerRemainingMs + 59_999L) / 60_000L).coerceAtLeast(1L)
+                        sleepTimerRemainingMs != null && sleepTimerRemainingMs > 0L -> {
+                            val mins = ((sleepTimerRemainingMs + 59_999L) / 60_000L).coerceAtLeast(1L)
                             "$speedLabel • ${mins}m"
                         }
                         else -> speedLabel
