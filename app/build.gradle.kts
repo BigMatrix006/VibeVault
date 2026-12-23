@@ -71,7 +71,9 @@ android {
         disable += setOf(
             "GradleDependency",
             "AndroidGradlePluginVersion",
-            "ObsoleteLintCustomCheck"
+            "ObsoleteLintCustomCheck",
+            // Depends on whichever SDK platforms are installed on the machine/CI runner.
+            "OldTargetApi"
         )
     }
 }
