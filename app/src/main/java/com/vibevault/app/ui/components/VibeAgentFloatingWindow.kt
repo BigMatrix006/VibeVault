@@ -1,8 +1,14 @@
 package com.vibevault.app.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -61,14 +67,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.vibevault.app.core.agent.AccountProfile
+import com.vibevault.app.core.agent.AgentBlackboardState
 import com.vibevault.app.core.agent.AgentLongTermMemory
+import com.vibevault.app.core.agent.AgentNotification
 import com.vibevault.app.core.agent.AgentTrackCard
+import com.vibevault.app.core.agent.LearnedHeuristic
 import com.vibevault.app.core.location.DeviceRegion
 import com.vibevault.app.core.model.Track
 import com.vibevault.app.ui.theme.VibeBrushes
@@ -86,40 +96,89 @@ data class AgentFeedEntry(
 @Composable
 fun VibeAgentOrb(
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    activeTaskCount: Int = 0
 ) {
+    val badge = AgentBlackboardUi.orbBadgeText(activeTaskCount)
+    val pulse = rememberInfiniteTransition(label = "orb_pulse")
+    val ringAlpha by pulse.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.95f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse),
+        label = "orb_ring_alpha"
+    )
+    val ringScale by pulse.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.12f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse),
+        label = "orb_ring_scale"
+    )
     Box(
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .size(50.dp)
-            .shadow(12.dp, CircleShape, ambientColor = VibeColors.Emerald, spotColor = VibeColors.EmeraldGlow)
-            .clip(CircleShape)
-            .background(
-                Brush.radialGradient(listOf(VibeColors.SmokedGlass, VibeColors.OnyxDeep))
-            )
-            .border(
-                1.5.dp,
-                Brush.linearGradient(
-                    listOf(VibeColors.PlatinumBright, VibeColors.PlatinumSlate, VibeColors.PlatinumMid)
-                ),
-                CircleShape
-            )
-            .clickable(onClick = onClick),
+        modifier = modifier.minimumInteractiveComponentSize(),
         contentAlignment = Alignment.Center
     ) {
+        if (activeTaskCount > 0) {
+            Box(
+                modifier = Modifier
+                    .size(58.dp)
+                    .graphicsLayer {
+                        scaleX = ringScale
+                        scaleY = ringScale
+                        alpha = ringAlpha
+                    }
+                    .border(2.dp, VibeColors.EmeraldGlow, CircleShape)
+            )
+        }
         Box(
             modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .size(40.dp)
+                .size(50.dp)
+                .shadow(12.dp, CircleShape, ambientColor = VibeColors.Emerald, spotColor = VibeColors.EmeraldGlow)
                 .clip(CircleShape)
-                .background(VibeColors.Emerald.copy(alpha = 0.14f))
-        )
-        Icon(
-            imageVector = Icons.Rounded.AutoAwesome,
-            contentDescription = "Open VibeVault Agent",
-            tint = VibeColors.EmeraldGlow,
-            modifier = Modifier.size(24.dp)
-        )
+                .background(
+                    Brush.radialGradient(listOf(VibeColors.SmokedGlass, VibeColors.OnyxDeep))
+                )
+                .border(
+                    1.5.dp,
+                    Brush.linearGradient(
+                        listOf(VibeColors.PlatinumBright, VibeColors.PlatinumSlate, VibeColors.PlatinumMid)
+                    ),
+                    CircleShape
+                )
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(VibeColors.Emerald.copy(alpha = 0.14f))
+            )
+            Icon(
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = "Open VibeVault Agent",
+                tint = VibeColors.EmeraldGlow,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+        if (badge != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(VibeColors.Emerald)
+                    .border(1.dp, VibeColors.OnyxDeep, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = badge,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.Black,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 
@@ -145,11 +204,17 @@ fun VibeAgentFloatingWindow(
     onPlayTrack: (Track, List<Track>) -> Unit,
     onQueueTrack: (Track) -> Unit,
     onSaveToVault: (Track) -> Unit,
+    blackboardState: AgentBlackboardState,
+    notifications: List<AgentNotification>,
+    heuristics: List<LearnedHeuristic>,
+    onRemoveHeuristic: (String) -> Unit,
+    initialTab: AgentPanelTab = AgentPanelTab.CHAT,
     modifier: Modifier = Modifier
 ) {
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
     var showAccountPanel by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
+    var selectedTab by remember(initialTab) { mutableStateOf(initialTab) }
     val listState = rememberLazyListState()
 
     LaunchedEffect(feed.size, isThinking, visible) {
@@ -186,7 +251,7 @@ fun VibeAgentFloatingWindow(
                     .fillMaxWidth()
                     .padding(start = 10.dp, end = 10.dp, bottom = bottomInset)
                     .imePadding()
-                    .height(screenHeight * 0.56f)
+                    .height(screenHeight * 0.72f)
                     .border(1.dp, VibeBrushes.brushedPlatinumBorder(0.45f), shape)
                     .clickable(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -265,6 +330,26 @@ fun VibeAgentFloatingWindow(
                         )
                     }
 
+                    AgentBlackboardChrome(
+                        selectedTab = selectedTab,
+                        onSelectTab = { selectedTab = it },
+                        notifications = notifications,
+                        heuristics = heuristics,
+                        onRemoveHeuristic = onRemoveHeuristic
+                    )
+
+                    if (selectedTab == AgentPanelTab.BOARD) {
+                        AgentBoardTab(
+                            blackboardState = blackboardState,
+                            likedIds = likedIds,
+                            onPlayTrack = onPlayTrack,
+                            onQueueTrack = onQueueTrack,
+                            onSaveToVault = onSaveToVault,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        )
+                    } else {
                     // Conversation feed
                     LazyColumn(
                         state = listState,
@@ -316,6 +401,7 @@ fun VibeAgentFloatingWindow(
                                 }
                             }
                         }
+                    }
                     }
 
                     // Quick-action chips
@@ -455,7 +541,7 @@ private fun AgentBubble(entry: AgentFeedEntry) {
 }
 
 @Composable
-private fun AgentTrackCardRow(
+internal fun AgentTrackCardRow(
     card: AgentTrackCard,
     isLiked: Boolean,
     onPlay: () -> Unit,

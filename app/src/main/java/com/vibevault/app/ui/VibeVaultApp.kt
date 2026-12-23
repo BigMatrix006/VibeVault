@@ -31,7 +31,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -49,7 +48,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.Dp
 import com.vibevault.app.core.agent.AgentMessage
 import com.vibevault.app.core.agent.AgentMusicSources
+import com.vibevault.app.core.agent.AgentNotification
 import com.vibevault.app.core.agent.VibeAgentEngine
+import com.vibevault.app.core.agent.VibeAgentOrchestrator
 import com.vibevault.app.core.location.DeviceRegion
 import com.vibevault.app.ui.components.AgentFeedEntry
 import com.vibevault.app.ui.components.VibeAgentFloatingWindow
@@ -152,16 +153,8 @@ fun VibeVaultApp(container: AppContainer) {
         }
     }
 
-    // On-device YouTube Data API v3 key configuration (SharedPreferences "vibevault_prefs" / "youtube_api_key")
     val appContext = LocalContext.current
-    val prefs = remember(appContext) {
-        appContext.getSharedPreferences("vibevault_prefs", Context.MODE_PRIVATE)
-    }
-    var savedYouTubeKey by remember {
-        mutableStateOf(prefs.getString("youtube_api_key", "")?.trim().orEmpty())
-    }
-    var apiKeyVersion by remember { mutableIntStateOf(0) }
-    val hasYouTubeApiKey = savedYouTubeKey.isNotBlank() || BuildConfig.YOUTUBE_API_KEY.isNotBlank()
+    val hasYouTubeApiKey = BuildConfig.YOUTUBE_API_KEY.isNotBlank()
 
     // Discovery state (YouTube trending + SmartMixGenerator)
     var trendingTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
@@ -169,7 +162,7 @@ fun VibeVaultApp(container: AppContainer) {
     var discoveryError by remember { mutableStateOf<String?>(null) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(refreshTrigger, apiKeyVersion) {
+    LaunchedEffect(refreshTrigger) {
         if (!hasYouTubeApiKey) {
             trendingTracks = emptyList()
             discoveryError = null
@@ -191,7 +184,7 @@ fun VibeVaultApp(container: AppContainer) {
     val deviceRegion = container.deviceRegion
     var localTopHits by remember { mutableStateOf<List<Track>>(emptyList()) }
     var localTopHitsTitle by remember { mutableStateOf(deviceRegion.topHitsTitle) }
-    LaunchedEffect(refreshTrigger, apiKeyVersion) {
+    LaunchedEffect(refreshTrigger) {
         if (!hasYouTubeApiKey) {
             localTopHits = emptyList()
             return@LaunchedEffect
@@ -224,7 +217,7 @@ fun VibeVaultApp(container: AppContainer) {
     var searchState by remember { mutableStateOf(SearchUiState()) }
     var recentQueries by remember { mutableStateOf<List<String>>(emptyList()) }
 
-    LaunchedEffect(searchState.query, searchState.activeFilter, apiKeyVersion) {
+    LaunchedEffect(searchState.query, searchState.activeFilter) {
         val q = searchState.query.trim()
         val filter = searchState.activeFilter
         if (q.isEmpty()) {
@@ -426,6 +419,22 @@ fun VibeVaultApp(container: AppContainer) {
         }
     }
     val agentEngine = remember { VibeAgentEngine(agentMemoryStore, agentSources, { deviceRegion }) }
+    val agentOrchestrator = remember {
+        VibeAgentOrchestrator(agentEngine, agentMemoryStore, agentSources, { deviceRegion })
+    }
+    val blackboardState by agentOrchestrator.blackboard.state.collectAsStateWithLifecycle()
+    val agentNotifications = remember { mutableStateListOf<AgentNotification>() }
+    LaunchedEffect(agentOrchestrator) {
+        agentOrchestrator.blackboard.notifications.collect { notification ->
+            agentNotifications.add(notification)
+            while (agentNotifications.size > 12) {
+                agentNotifications.removeAt(0)
+            }
+        }
+    }
+    DisposableEffect(agentOrchestrator) {
+        onDispose { agentOrchestrator.blackboard.close() }
+    }
 
     fun refreshAgentMemory() {
         agentMemory = agentMemoryStore.loadActive()
@@ -483,7 +492,7 @@ fun VibeVaultApp(container: AppContainer) {
         persistAgentTurn(fromUser = true, text = q, trackIds = emptyList())
         agentThinking = true
         scope.launch {
-            val reply = runCatching { agentEngine.respond(q) }.getOrElse {
+            val reply = runCatching { agentOrchestrator.respond(q) }.getOrElse {
                 com.vibevault.app.core.agent.AgentReply("Sorry, something went wrong while searching. Please try again.")
             }
             agentFeed.add(
@@ -628,15 +637,7 @@ fun VibeVaultApp(container: AppContainer) {
                         likedIds = likedIds,
                         currentTrackId = currentTrack?.id,
                         isPlaying = playbackState.isPlaying,
-                        hasYouTubeApiKey = hasYouTubeApiKey,
-                        currentYouTubeApiKey = savedYouTubeKey,
                         bottomSpacer = bottomPlayerSpacer,
-                        onSaveYouTubeApiKey = { newKey ->
-                            prefs.edit().putString("youtube_api_key", newKey).apply()
-                            savedYouTubeKey = newKey
-                            searchCache.clear()
-                            apiKeyVersion++
-                        },
                         onQueryChange = { q -> searchState = searchState.copy(query = q) },
                         onFilterChange = { f -> searchState = searchState.copy(activeFilter = f) },
                         onPlayTrack = { track, queue ->
@@ -1003,6 +1004,7 @@ fun VibeVaultApp(container: AppContainer) {
             if (!agentOpen) {
                 VibeAgentOrb(
                     onClick = { openAgent() },
+                    activeTaskCount = blackboardState.activeTaskCount,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .navigationBarsPadding()
@@ -1054,6 +1056,15 @@ fun VibeVaultApp(container: AppContainer) {
                             if (track.id in likedIds) track.title + " is already in Your Vault." else "Saved " + track.title + " to Your Vault.",
                             duration = SnackbarDuration.Short
                         )
+                    }
+                },
+                blackboardState = blackboardState,
+                notifications = agentNotifications,
+                heuristics = agentMemory.heuristics,
+                onRemoveHeuristic = { id ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) { agentMemoryStore.removeHeuristic(id) }
+                        refreshAgentMemory()
                     }
                 }
             )
