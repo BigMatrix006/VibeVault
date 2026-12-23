@@ -23,9 +23,11 @@ import kotlinx.serialization.json.Json
  */
 internal expect fun platformNowMs(): Long
 
-class VibeVaultStore(
-    private val clock: () -> Long = { platformNowMs() }
+class VibeVaultStore internal constructor(
+    private val clock: () -> Long
 ) {
+    constructor() : this(clock = { platformNowMs() })
+
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     var selectedTab: Int = 0
