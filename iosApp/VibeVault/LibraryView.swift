@@ -1,145 +1,132 @@
 import Shared
 import SwiftUI
 
+private enum VaultTab: String, CaseIterable {
+    case moodVaults = "Mood Vaults"
+    case vaulted = "Vaulted"
+    case history = "History"
+}
+
 struct LibraryView: View {
     @ObservedObject var session: SessionStore
-    @State private var newVaultName: String = ""
+    @State private var activeTab: VaultTab = .moodVaults
+    @State private var showCreateDialog = false
+    @State private var newPlaylistName = ""
     @State private var selectedPlaylist: PlaylistSummary?
+    @State private var vaultFilterQuery = ""
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    stats
-                    createVault
-                    likedSection
-                    playlistSection
-                }
-                .padding(20)
-                .padding(.bottom, 120)
-            }
-            .background(VibeTheme.backgroundGradient.ignoresSafeArea())
-            .navigationTitle("Your Vault")
-            .toolbarBackground(VibeTheme.obsidian, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
-            .sheet(item: Binding(
-                get: { selectedPlaylist.map(PlaylistSheetItem.init) },
-                set: { selectedPlaylist = $0?.summary }
-            )) { item in
-                PlaylistDetailView(session: session, playlist: item.summary)
+        Group {
+            if let selectedPlaylist {
+                playlistDetail(selectedPlaylist)
+            } else {
+                vaultHome
             }
         }
-    }
-
-    private var stats: some View {
-        let liked = session.snapshot.likedTracks.count
-        let playlists = session.snapshot.playlists.count
-        return HStack(spacing: 12) {
-            statCard("Saved", value: "\(liked)")
-            statCard("Mood Vaults", value: "\(playlists)")
-            statCard("Recent", value: "\(session.snapshot.discovery.recentlyPlayed.count)")
-        }
-    }
-
-    private func statCard(_ title: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(value)
-                .font(.title2.weight(.bold))
-                .foregroundStyle(VibeTheme.textPrimary)
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(VibeTheme.textSecondary)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .vibeCard()
-    }
-
-    private var createVault: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Create Mood Vault")
-                .font(.headline)
-                .foregroundStyle(VibeTheme.textPrimary)
-            HStack {
-                TextField("Vault name", text: $newVaultName)
-                    .foregroundStyle(VibeTheme.textPrimary)
-                Button("Save") {
-                    if let error = session.store.createPlaylist(rawName: newVaultName) {
-                        session.libraryMessage = error
-                    } else {
-                        session.libraryMessage = "Saved \(newVaultName.trimmingCharacters(in: .whitespacesAndNewlines))"
-                        newVaultName = ""
-                    }
+        .background(VibeTheme.screenGradient(emeraldAlpha: 0.14).ignoresSafeArea())
+        .alert("New Mood Vault", isPresented: $showCreateDialog) {
+            TextField("Midnight Drive, Focus Vault...", text: $newPlaylistName)
+            Button("Create") {
+                if let error = session.store.createPlaylist(rawName: newPlaylistName) {
+                    session.libraryMessage = error
+                } else {
+                    session.libraryMessage = nil
+                    newPlaylistName = ""
                     session.refresh()
                 }
-                .foregroundStyle(VibeTheme.emerald)
             }
-            .padding(12)
-            .background(VibeTheme.surfaceElevated)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            Button("Cancel", role: .cancel) { newPlaylistName = "" }
+        }
+    }
+
+    private var vaultHome: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Your Vault")
+                        .font(VibeType.headlineLarge)
+                        .foregroundStyle(VibeTheme.platinumText)
+                    Text("Every song & video you treasure, kept safe")
+                        .font(VibeType.bodyMedium)
+                        .foregroundStyle(VibeTheme.textSecondary)
+                }
+                Spacer()
+                Button { showCreateDialog = true } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(VibeTheme.emeraldGlow)
+                        .padding(10)
+                        .background(VibeTheme.smokedGlass)
+                        .clipShape(Circle())
+                        .overlay(Circle().stroke(VibeTheme.emerald.opacity(0.5), lineWidth: 0.75))
+                }
+                .accessibilityLabel("New Mood Vault")
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+
+            HStack(spacing: 8) {
+                statPill(count: session.snapshot.playlists.count, tab: .moodVaults)
+                statPill(count: session.snapshot.likedTracks.count, tab: .vaulted)
+                statPill(count: session.snapshot.discovery.recentlyPlayed.count, tab: .history)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+
             if let message = session.libraryMessage {
                 Text(message)
-                    .font(.caption)
-                    .foregroundStyle(VibeTheme.textSecondary)
+                    .font(VibeType.bodyMedium)
+                    .foregroundStyle(VibeTheme.crimson)
+                    .padding(.horizontal, 16)
             }
-        }
-    }
 
-    private var likedSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Liked vibes")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(VibeTheme.textPrimary)
-                Spacer()
-                if let first = session.snapshot.likedTracks.first {
-                    Button("Play all") {
-                        session.play(first, queue: Array(session.snapshot.likedTracks))
-                    }
-                    .foregroundStyle(VibeTheme.emerald)
-                }
-            }
-            if session.snapshot.likedTracks.isEmpty {
-                Text("Tap the heart on any official video to save it here.")
-                    .font(.footnote)
-                    .foregroundStyle(VibeTheme.textMuted)
-            } else {
-                ForEach(Array(session.snapshot.likedTracks), id: \.id) { track in
-                    TrackRowView(
-                        track: track,
-                        isCurrent: session.snapshot.playback.currentTrack?.id == track.id,
-                        isLiked: true,
-                        onPlay: { session.play(track, queue: Array(session.snapshot.likedTracks)) },
-                        onLike: { session.toggleLike(track) }
-                    )
+            ScrollView {
+                switch activeTab {
+                case .moodVaults: moodVaults
+                case .vaulted: vaultedVibes
+                case .history: history
                 }
             }
         }
     }
 
-    private var playlistSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Mood Vaults")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(VibeTheme.textPrimary)
+    private func statPill(count: Int, tab: VaultTab) -> some View {
+        Button { activeTab = tab } label: {
+            VStack(spacing: 2) {
+                Text("\(count)")
+                    .font(VibeType.titleMedium)
+                    .foregroundStyle(activeTab == tab ? VibeTheme.emeraldGlow : VibeTheme.platinumBright)
+                Text(tab.rawValue)
+                    .font(VibeType.labelSmall)
+                    .foregroundStyle(activeTab == tab ? VibeTheme.emeraldGlow : VibeTheme.textSecondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(activeTab == tab ? VibeTheme.emerald.opacity(0.16) : VibeTheme.smokedGlass)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var moodVaults: some View {
+        VStack(alignment: .leading, spacing: 10) {
             if session.snapshot.playlists.isEmpty {
-                Text("Create a vault, then add tracks from Search or Home.")
-                    .font(.footnote)
-                    .foregroundStyle(VibeTheme.textMuted)
+                Text("Collect your favorite YouTube songs and music videos inside curated Mood Vaults.")
+                    .font(VibeType.bodyMedium)
+                    .foregroundStyle(VibeTheme.textSecondary)
+                    .padding(16)
             } else {
                 ForEach(Array(session.snapshot.playlists), id: \.id) { playlist in
-                    Button {
-                        selectedPlaylist = playlist
-                    } label: {
+                    Button { selectedPlaylist = playlist } label: {
                         HStack {
                             ArtworkView(urlString: playlist.coverUrl)
                                 .frame(width: 52, height: 52)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(playlist.name)
-                                    .font(.headline)
+                                    .font(VibeType.titleMedium)
                                     .foregroundStyle(VibeTheme.textPrimary)
-                                Text("\(playlist.trackCount) tracks")
-                                    .font(.caption)
+                                Text("\(playlist.trackCount) vaulted vibes")
+                                    .font(VibeType.bodyMedium)
                                     .foregroundStyle(VibeTheme.textSecondary)
                             }
                             Spacer()
@@ -150,88 +137,189 @@ struct LibraryView: View {
                         .vibeCard()
                     }
                     .buttonStyle(.plain)
+                    .padding(.horizontal, 16)
                 }
             }
         }
+        .padding(.bottom, 240)
     }
-}
 
-private struct PlaylistSheetItem: Identifiable {
-    let summary: PlaylistSummary
-    var id: Int64 { summary.id }
-}
+    private var vaultedVibes: some View {
+        trackList(
+            Array(session.snapshot.likedTracks),
+            empty: "Tap the heart on any official video to save it here."
+        )
+    }
 
-struct PlaylistDetailView: View {
-    @ObservedObject var session: SessionStore
-    let playlist: PlaylistSummary
-    @Environment(\.dismiss) private var dismiss
+    private var history: some View {
+        trackList(
+            Array(session.snapshot.discovery.recentlyPlayed),
+            empty: "Played YouTube vibes appear here."
+        )
+    }
 
-    var body: some View {
-        NavigationStack {
-            let tracks = Array(session.store.playlistTracks(playlistId: playlist.id))
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if tracks.isEmpty {
-                        Text("This vault is empty. Like a track, then add it from Home or Search.")
-                            .foregroundStyle(VibeTheme.textMuted)
+    private func trackList(_ tracks: [Track], empty: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if tracks.isEmpty {
+                Text(empty)
+                    .font(VibeType.bodyMedium)
+                    .foregroundStyle(VibeTheme.textMuted)
+                    .padding(16)
+            } else {
+                ForEach(tracks, id: \.id) { track in
+                    TrackRowView(
+                        track: track,
+                        isCurrent: session.snapshot.playback.currentTrack?.id == track.id,
+                        isLiked: session.store.isLiked(trackId: track.id),
+                        onPlay: { session.play(track, queue: tracks) },
+                        onLike: { session.toggleLike(track) },
+                        onAddToPlaylist: { session.trackForPlaylist = track }
+                    )
+                    .padding(.horizontal, 16)
+                }
+            }
+        }
+        .padding(.bottom, 240)
+    }
+
+    private func playlistDetail(_ playlist: PlaylistSummary) -> some View {
+        let tracks = Array(session.store.playlistTracks(playlistId: playlist.id))
+        let filtered = vaultFilterQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? tracks
+            : tracks.filter {
+                $0.title.localizedCaseInsensitiveContains(vaultFilterQuery) ||
+                $0.artist.localizedCaseInsensitiveContains(vaultFilterQuery)
+            }
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Button {
+                    vaultFilterQuery = ""
+                    selectedPlaylist = nil
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .foregroundStyle(VibeTheme.platinumBright)
+                        .frame(width: 36, height: 36)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(playlist.name)
+                        .font(VibeType.headlineMedium)
+                        .foregroundStyle(VibeTheme.platinumText)
+                        .lineLimit(1)
+                    Text("\(tracks.count) vaulted vibes")
+                        .font(VibeType.bodyMedium)
+                        .foregroundStyle(VibeTheme.textSecondary)
+                }
+                Spacer()
+                Button {
+                    session.store.deletePlaylist(id: playlist.id)
+                    session.refresh()
+                    selectedPlaylist = nil
+                } label: {
+                    Image(systemName: "trash")
+                        .foregroundStyle(VibeTheme.crimson)
+                }
+                .accessibilityLabel("Delete Mood Vault")
+                if let first = tracks.first {
+                    Button {
+                        session.play(first, queue: tracks)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "play.fill")
+                            Text("Play")
+                        }
+                        .font(VibeType.labelLarge)
+                        .foregroundStyle(Color.black)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(VibeTheme.emerald)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
-                    ForEach(tracks, id: \.id) { track in
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.top, 12)
+
+            if tracks.count >= 4 {
+                TextField("Filter \(playlist.name)...", text: $vaultFilterQuery)
+                    .padding(12)
+                    .background(VibeTheme.smokedGlass)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+            }
+
+            ScrollView {
+                if filtered.isEmpty {
+                    Text(tracks.isEmpty ? "This vault is empty. Add tracks from Home or Search." : "No vaulted vibes match \"\(vaultFilterQuery)\".")
+                        .font(VibeType.bodyMedium)
+                        .foregroundStyle(VibeTheme.textMuted)
+                        .padding(16)
+                }
+                ForEach(filtered, id: \.id) { track in
+                    HStack {
                         TrackRowView(
                             track: track,
                             isCurrent: session.snapshot.playback.currentTrack?.id == track.id,
                             isLiked: session.store.isLiked(trackId: track.id),
-                            onPlay: { session.play(track, queue: tracks) },
+                            onPlay: { session.play(track, queue: filtered) },
                             onLike: { session.toggleLike(track) }
                         )
+                        Button {
+                            session.store.removeTrackFromPlaylist(playlistId: playlist.id, trackId: track.id)
+                            session.refresh()
+                        } label: {
+                            Image(systemName: "minus.circle")
+                                .foregroundStyle(VibeTheme.textMuted)
+                        }
+                        .accessibilityLabel("Remove from Mood Vault")
                     }
-                    addLiked
-                }
-                .padding(20)
-            }
-            .background(VibeTheme.obsidian.ignoresSafeArea())
-            .navigationTitle(playlist.name)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Close") { dismiss() }
-                        .foregroundStyle(VibeTheme.violet)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Play") { session.store.playPlaylist(playlistId: playlist.id); session.refresh() }
-                        .foregroundStyle(VibeTheme.emerald)
-                        .disabled(tracks.isEmpty)
-                }
-                ToolbarItem(placement: .bottomBar) {
-                    Button("Delete vault", role: .destructive) {
-                        session.store.deletePlaylist(id: playlist.id)
-                        session.refresh()
-                        dismiss()
-                    }
+                    .padding(.horizontal, 16)
                 }
             }
+            .padding(.bottom, 240)
         }
     }
+}
 
-    private var addLiked: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Add from liked vibes")
-                .font(.headline)
-                .foregroundStyle(VibeTheme.textPrimary)
-            ForEach(Array(session.snapshot.likedTracks), id: \.id) { track in
-                Button {
-                    _ = session.store.addTrackToPlaylist(playlistId: playlist.id, track: track)
-                    session.refresh()
-                } label: {
-                    HStack {
-                        Text(track.title)
-                            .foregroundStyle(VibeTheme.textPrimary)
-                        Spacer()
-                        Image(systemName: "plus.circle.fill")
-                            .foregroundStyle(VibeTheme.violet)
-                    }
+struct AddToPlaylistSheet: View {
+    @ObservedObject var session: SessionStore
+    let track: Track
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if session.snapshot.playlists.isEmpty {
+                    Text("Create a Mood Vault first, then add this vibe.")
+                        .foregroundStyle(VibeTheme.textSecondary)
+                        .listRowBackground(VibeTheme.smokedGlass)
                 }
-                .buttonStyle(.plain)
+                ForEach(Array(session.snapshot.playlists), id: \.id) { playlist in
+                    Button {
+                        _ = session.store.addTrackToPlaylist(playlistId: playlist.id, track: track)
+                        session.refresh()
+                        dismiss()
+                    } label: {
+                        HStack {
+                            Text(playlist.name)
+                                .foregroundStyle(VibeTheme.textPrimary)
+                            Spacer()
+                            Text("\(playlist.trackCount)")
+                                .foregroundStyle(VibeTheme.textSecondary)
+                        }
+                    }
+                    .listRowBackground(VibeTheme.smokedGlass)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(VibeTheme.onyxDeep)
+            .navigationTitle("Add to Mood Vault")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                        .foregroundStyle(VibeTheme.platinumMid)
+                }
             }
         }
-        .padding(.top, 12)
     }
 }

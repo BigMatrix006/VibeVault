@@ -7,8 +7,11 @@ final class SessionStore: ObservableObject {
     let store: VibeVaultStore
     @Published private(set) var snapshot: VibeVaultSnapshot
     @Published var libraryMessage: String?
+    @Published var trackForPlaylist: Track?
+    @Published var eqConfig = AudioEnhanceConfig()
 
     private let defaultsKey = "vibevault.ios.library.json"
+    private let eqKey = "vibevault.ios.eq.json"
     private let youtube = YouTubeClient()
 
     init(store: VibeVaultStore = VibeVaultStore()) {
@@ -18,6 +21,34 @@ final class SessionStore: ObservableObject {
             store.importLibraryJson(raw: saved)
             self.snapshot = store.snapshot()
         }
+        loadEq()
+    }
+
+    func persistEq() {
+        let payload: [String: Any] = [
+            "enabled": eqConfig.enabled,
+            "preset": eqConfig.preset.rawValue,
+            "bands": eqConfig.bandLevelsDb,
+            "bass": eqConfig.bassBoostStrength,
+            "loudness": eqConfig.loudnessGainDb
+        ]
+        UserDefaults.standard.set(payload, forKey: eqKey)
+    }
+
+    private func loadEq() {
+        guard let payload = UserDefaults.standard.dictionary(forKey: eqKey) else { return }
+        var config = AudioEnhanceConfig()
+        config.enabled = payload["enabled"] as? Bool ?? false
+        if let raw = payload["preset"] as? String, let preset = AudioEnhancePreset(rawValue: raw) {
+            config.preset = preset
+        }
+        if let bands = payload["bands"] as? [Double] {
+            config.bandLevelsDb = bands
+        }
+        config.bassBoostStrength = payload["bass"] as? Double ?? 0.25
+        config.loudnessGainDb = payload["loudness"] as? Double ?? 0
+        config.clamp()
+        eqConfig = config
     }
 
     func refresh() {

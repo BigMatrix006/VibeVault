@@ -5,63 +5,53 @@ struct HomeView: View {
     @ObservedObject var session: SessionStore
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    header
-                    if session.snapshot.discovery.isLoading {
-                        ProgressView("Loading official YouTube music")
-                            .tint(VibeTheme.violet)
-                            .foregroundStyle(VibeTheme.textSecondary)
-                    }
-                    if let error = session.snapshot.discovery.error, !error.isEmpty {
-                        Text(error)
-                            .font(.footnote)
-                            .foregroundStyle(VibeTheme.crimson)
-                    }
-                    section("Quick picks", tracks: Array(session.snapshot.discovery.quickPicks))
-                    section("Official music videos", tracks: Array(session.snapshot.discovery.videoPicks.isEmpty ? session.snapshot.featuredTracks : session.snapshot.discovery.videoPicks))
-                    if !session.snapshot.discovery.recentlyPlayed.isEmpty {
-                        listSection("Recently played", tracks: Array(session.snapshot.discovery.recentlyPlayed))
-                    }
-                    mixes
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                header
+                if session.snapshot.discovery.isLoading && session.snapshot.discovery.trendingMusic.isEmpty {
+                    loading
                 }
-                .padding(20)
-                .padding(.bottom, 120)
-            }
-            .background(VibeTheme.backgroundGradient.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Text("VibeVault")
-                        .font(.headline.weight(.bold))
-                        .foregroundStyle(VibeTheme.textPrimary)
+                if let error = session.snapshot.discovery.error, !error.isEmpty, session.snapshot.discovery.trendingMusic.isEmpty {
+                    errorBanner(error)
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        Task { await session.loadHome() }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .foregroundStyle(VibeTheme.violet)
-                    }
-                    .accessibilityLabel("Refresh Home")
-                }
+                quickPicks
+                mixes
+                recent
+                trending
+                heavyRotation
             }
-            .task {
-                await session.loadHome()
-            }
+            .padding(.top, 16)
+            .padding(.bottom, 240)
         }
+        .background(VibeTheme.screenGradient(emeraldAlpha: 0.16).ignoresSafeArea())
+        .task { await session.loadHome() }
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(greeting)
-                .font(.largeTitle.weight(.bold))
-                .foregroundStyle(VibeTheme.textPrimary)
-            Text("Official YouTube music videos, vaulted on this iPhone.")
-                .font(.subheadline)
-                .foregroundStyle(VibeTheme.textSecondary)
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(greeting)
+                    .font(VibeType.headlineLarge)
+                    .foregroundStyle(VibeTheme.platinumText)
+                Text("VibeVault • Your Personal Vibe Sanctuary")
+                    .font(VibeType.bodyMedium)
+                    .foregroundStyle(VibeTheme.emeraldGlow)
+            }
+            Spacer()
+            Button {
+                Task { await session.loadHome() }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(VibeTheme.platinumMid)
+                    .padding(10)
+                    .background(VibeTheme.smokedGlass)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(VibeTheme.brushedPlatinumBorder, lineWidth: 0.75))
+            }
+            .accessibilityLabel("Refresh discovery")
         }
+        .padding(.horizontal, 16)
     }
 
     private var greeting: String {
@@ -73,75 +63,192 @@ struct HomeView: View {
         }
     }
 
-    private func section(_ title: String, tracks: [Track]) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title)
-                .font(.title3.weight(.semibold))
+    private var loading: some View {
+        VStack(spacing: 10) {
+            ProgressView().tint(VibeTheme.emerald)
+            Text("Opening your Vault & tuning live streams...")
+                .font(VibeType.bodyMedium)
+                .foregroundStyle(VibeTheme.textSecondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 36)
+    }
+
+    private func errorBanner(_ error: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Couldn't load live discovery feed")
+                .font(VibeType.titleMedium)
                 .foregroundStyle(VibeTheme.textPrimary)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 14) {
-                    ForEach(tracks, id: \.id) { track in
-                        TrackCardView(track: track) {
-                            session.play(track, queue: tracks)
+            Text(error)
+                .font(VibeType.bodyMedium)
+                .foregroundStyle(VibeTheme.textSecondary)
+            Button("Retry") { Task { await session.loadHome() } }
+                .font(VibeType.labelLarge)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(VibeTheme.emerald)
+                .foregroundStyle(Color.black)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .padding(16)
+        .vibeCard()
+        .padding(.horizontal, 16)
+    }
+
+    private var quickPicks: some View {
+        let tracks = Array(session.snapshot.discovery.quickPicks.prefix(6))
+        return Group {
+            if !tracks.isEmpty {
+                VStack(spacing: 8) {
+                    ForEach(Array(stride(from: 0, to: tracks.count, by: 2)), id: \.self) { index in
+                        HStack(spacing: 8) {
+                            QuickPickTile(
+                                track: tracks[index],
+                                isCurrent: session.snapshot.playback.currentTrack?.id == tracks[index].id,
+                                onPlay: { session.play(tracks[index], queue: tracks) }
+                            )
+                            if index + 1 < tracks.count {
+                                QuickPickTile(
+                                    track: tracks[index + 1],
+                                    isCurrent: session.snapshot.playback.currentTrack?.id == tracks[index + 1].id,
+                                    onPlay: { session.play(tracks[index + 1], queue: tracks) }
+                                )
+                            } else {
+                                Spacer().frame(maxWidth: .infinity)
+                            }
                         }
                     }
                 }
-            }
-        }
-    }
-
-    private func listSection(_ title: String, tracks: [Track]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(VibeTheme.textPrimary)
-            ForEach(tracks, id: \.id) { track in
-                TrackRowView(
-                    track: track,
-                    isCurrent: session.snapshot.playback.currentTrack?.id == track.id,
-                    isLiked: session.store.isLiked(trackId: track.id),
-                    onPlay: { session.play(track, queue: tracks) },
-                    onLike: { session.toggleLike(track) }
-                )
+                .padding(.horizontal, 16)
             }
         }
     }
 
     private var mixes: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Smart mixes")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(VibeTheme.textPrimary)
-            if session.snapshot.discovery.smartMixes.isEmpty {
-                Text("Save tracks to Your Vault to generate mixes from real listening history.")
-                    .font(.footnote)
-                    .foregroundStyle(VibeTheme.textMuted)
-            } else {
-                ForEach(Array(session.snapshot.discovery.smartMixes), id: \.id) { mix in
-                    Button {
-                        if let first = mix.tracks.first {
-                            session.play(first, queue: Array(mix.tracks))
-                        }
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(mix.title)
-                                    .font(.headline)
-                                    .foregroundStyle(VibeTheme.textPrimary)
-                                Text(mix.subtitle)
-                                    .font(.caption)
-                                    .foregroundStyle(VibeTheme.textSecondary)
+        let items = Array(session.snapshot.discovery.smartMixes)
+        return Group {
+            if !items.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    sectionTitle("Curated for Your Vault")
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 12) {
+                            ForEach(items, id: \.id) { mix in
+                                SmartMixCard(mix: mix) {
+                                    let tracks = Array(mix.tracks)
+                                    if let first = tracks.first {
+                                        session.play(first, queue: tracks)
+                                    }
+                                }
                             }
-                            Spacer()
-                            Image(systemName: "play.fill")
-                                .foregroundStyle(VibeTheme.emerald)
                         }
-                        .padding(16)
-                        .vibeCard()
+                        .padding(.horizontal, 16)
                     }
-                    .buttonStyle(.plain)
                 }
             }
         }
+    }
+
+    private var recent: some View {
+        rail("Jump Back In", tracks: Array(session.snapshot.discovery.recentlyPlayed))
+    }
+
+    private var trending: some View {
+        rail("Trending on YouTube", tracks: Array(session.snapshot.discovery.trendingMusic.prefix(12)))
+    }
+
+    private var heavyRotation: some View {
+        let tracks = Array(session.snapshot.discovery.trendingMusic.dropFirst(6).prefix(10))
+        return Group {
+            if !tracks.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    sectionTitle("Fresh Vibes to Vault")
+                    ForEach(tracks, id: \.id) { track in
+                        TrackRowView(
+                            track: track,
+                            isCurrent: session.snapshot.playback.currentTrack?.id == track.id,
+                            isLiked: session.store.isLiked(trackId: track.id),
+                            onPlay: { session.play(track, queue: tracks) },
+                            onLike: { session.toggleLike(track) },
+                            onAddToPlaylist: { session.trackForPlaylist = track }
+                        )
+                        .padding(.horizontal, 16)
+                    }
+                }
+            }
+        }
+    }
+
+    private func rail(_ title: String, tracks: [Track]) -> some View {
+        Group {
+            if !tracks.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    sectionTitle(title)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 12) {
+                            ForEach(tracks, id: \.id) { track in
+                                TrackCardView(
+                                    track: track,
+                                    isCurrent: session.snapshot.playback.currentTrack?.id == track.id
+                                ) {
+                                    session.play(track, queue: tracks)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                    }
+                }
+            }
+        }
+    }
+
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title)
+            .font(VibeType.titleLarge)
+            .foregroundStyle(VibeTheme.platinumText)
+            .padding(.horizontal, 16)
+    }
+}
+
+private struct SmartMixCard: View {
+    let mix: SmartMix
+    let onPlay: () -> Void
+
+    var body: some View {
+        let accent = mix.id.contains("video") ? VibeTheme.crimson : (mix.id.contains("fresh") || mix.id.contains("discovery") ? VibeTheme.violet : VibeTheme.emerald)
+        Button(action: onPlay) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("\(mix.tracks.count) VIBES")
+                        .font(VibeType.labelSmall)
+                        .foregroundStyle(accent)
+                    Spacer()
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Color.black)
+                        .frame(width: 32, height: 32)
+                        .background(accent)
+                        .clipShape(Circle())
+                }
+                Text(mix.title)
+                    .font(VibeType.titleMedium)
+                    .foregroundStyle(VibeTheme.textPrimary)
+                    .lineLimit(1)
+                Text(mix.subtitle)
+                    .font(VibeType.bodyMedium)
+                    .foregroundStyle(VibeTheme.textSecondary)
+                    .lineLimit(2)
+            }
+            .padding(14)
+            .frame(width: 190, alignment: .leading)
+            .background(
+                LinearGradient(colors: [accent.opacity(0.30), VibeTheme.smokedGlass], startPoint: .topLeading, endPoint: .bottomTrailing)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(accent.opacity(0.35), lineWidth: 0.75)
+            )
+        }
+        .buttonStyle(.plain)
     }
 }
