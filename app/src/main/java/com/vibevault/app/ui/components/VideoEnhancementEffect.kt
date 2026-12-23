@@ -214,7 +214,6 @@ internal fun WideColorGamutEffect(enabled: Boolean) {
         val applied = if (
             window != null &&
             enabled &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             context.resources.configuration.isScreenWideColorGamut
         ) {
             window.colorMode = ActivityInfo.COLOR_MODE_WIDE_COLOR_GAMUT
@@ -223,7 +222,7 @@ internal fun WideColorGamutEffect(enabled: Boolean) {
             false
         }
         onDispose {
-            if (applied && window != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (applied && window != null) {
                 window.colorMode = ActivityInfo.COLOR_MODE_DEFAULT
             }
         }

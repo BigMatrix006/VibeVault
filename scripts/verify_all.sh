@@ -22,15 +22,77 @@ run_step() {
   tail -n 12 "$LOGDIR/$name.log"
 }
 
-gradle_tests_and_build() { ./gradlew :app:testDebugUnitTest :app:assembleDebug --console=plain; }
+gradle_tests_and_build() { ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --warning-mode=fail --console=plain; }
 check_warnings() {
-  if grep -Eq '^w: ' "$LOGDIR/gradle-tests-build.log"; then grep -E '^w: ' "$LOGDIR/gradle-tests-build.log"; return 1; fi
-  echo "0 Kotlin compiler warnings"
+  local log="$LOGDIR/gradle-tests-build.log"
+  local lint_xml="app/build/reports/lint-results-debug.xml"
+  local lint_txt=""
+  local failed=0
+
+  if grep -Eq '^[we]: ' "$log"; then
+    echo "Kotlin compiler warnings/errors:"
+    grep -E '^[we]: ' "$log"
+    failed=1
+  else
+    echo "0 Kotlin compiler warnings/errors"
+  fi
+
+  if grep -Eiq '^(WARNING|Warning):|[[:space:]]warning:|Deprecated Gradle|has been deprecated|is deprecated and|deprecation' "$log"; then
+    echo "Gradle warnings/deprecations:"
+    grep -Ein '^(WARNING|Warning):|[[:space:]]warning:|Deprecated Gradle|has been deprecated|is deprecated and|deprecation' "$log"
+    failed=1
+  else
+    echo "0 Gradle warnings/deprecations"
+  fi
+
+  if [[ -f app/build/intermediates/lint_intermediate_text_report/debug/lint-results-debug.txt ]]; then
+    lint_txt="app/build/intermediates/lint_intermediate_text_report/debug/lint-results-debug.txt"
+  elif [[ -f app/build/reports/lint-results-debug.txt ]]; then
+    lint_txt="app/build/reports/lint-results-debug.txt"
+  fi
+
+  if [[ ! -f "$lint_xml" ]]; then
+    echo "Android Lint report missing: $lint_xml"
+    failed=1
+  elif ! python3 - "$lint_xml" <<'PY'
+import sys, xml.etree.ElementTree as ET
+path = sys.argv[1]
+try:
+    root = ET.parse(path).getroot()
+except Exception as exc:
+    print(f"Android Lint report unreadable: {path}: {exc}")
+    sys.exit(1)
+bad = []
+for issue in root.findall("issue"):
+    severity = (issue.get("severity") or "").strip()
+    if severity.lower() in {"error", "fatal", "warning"}:
+        bad.append(f"{severity}: {issue.get('id')} {issue.get('message')}")
+if bad:
+    print("Android Lint errors/warnings:")
+    print("\n".join(bad))
+    sys.exit(1)
+print("0 Android Lint errors/warnings")
+PY
+  then
+    failed=1
+  fi
+
+  if [[ -n "$lint_txt" ]]; then
+    if grep -Eq 'No issues found\.' "$lint_txt"; then
+      echo "Android Lint text report: No issues found."
+    elif grep -Eiq 'Warning:|Error:' "$lint_txt"; then
+      echo "Android Lint text report contains errors/warnings:"
+      grep -Ei 'Warning:|Error:' "$lint_txt"
+      failed=1
+    fi
+  fi
+
+  return "$failed"
 }
 
 run_step "project-integrity" bash scripts/verify_project_integrity.sh
 run_step "gradle-tests-build" gradle_tests_and_build
-run_step "zero-compiler-warnings" check_warnings
+run_step "zero-warnings" check_warnings
 run_step "apk-compliance" bash scripts/verify_apk.sh
 run_step "api-key" bash scripts/verify_api_key.sh $OFFLINE_ARG
 

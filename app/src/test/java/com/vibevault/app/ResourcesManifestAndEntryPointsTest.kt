@@ -36,8 +36,8 @@ class ResourcesManifestAndEntryPointsTest {
         "values/themes.xml",
         "drawable/ic_launcher_background.xml",
         "drawable/ic_launcher_foreground.xml",
-        "mipmap-anydpi-v26/ic_launcher.xml",
-        "mipmap-anydpi-v26/ic_launcher_round.xml"
+        "mipmap-anydpi/ic_launcher.xml",
+        "mipmap-anydpi/ic_launcher_round.xml"
     )
 
     private fun resourceExists(ref: String): Boolean {
@@ -91,7 +91,7 @@ class ResourcesManifestAndEntryPointsTest {
     @Test
     fun launcherIcons_areAdaptiveAndReferenceExistingDrawables() {
         for (name in listOf("ic_launcher.xml", "ic_launcher_round.xml")) {
-            val doc = parse(File(res, "mipmap-anydpi-v26/" + name))
+            val doc = parse(File(res, "mipmap-anydpi/" + name))
             assertEquals("adaptive-icon", doc.documentElement.tagName)
             val bg = elements(doc, "background").single().android("drawable")
             val fg = elements(doc, "foreground").single().android("drawable")

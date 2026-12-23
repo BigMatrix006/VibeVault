@@ -108,7 +108,8 @@ class GradleAndProjectConfigTest {
         assertTrue(Regex("""targetSdk\s*=\s*35""").containsMatchIn(appGradle))
         assertTrue(appGradle.contains("applicationId = \"com.vibevault.app\""))
         assertTrue(appGradle.contains("JavaVersion.VERSION_17"))
-        assertTrue(appGradle.contains("jvmTarget = \"17\"") || appGradle.contains("jvmTarget.set(JvmTarget.JVM_17)"))
+        assertTrue(appGradle.contains("jvmTarget.set(JvmTarget.JVM_17)"))
+        assertTrue(appGradle.contains("allWarningsAsErrors.set(true)"))
         assertTrue(appGradle.contains("compose = true"))
     }
 
