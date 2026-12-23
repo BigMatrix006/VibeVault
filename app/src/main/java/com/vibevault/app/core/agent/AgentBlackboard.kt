@@ -4,6 +4,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
@@ -19,6 +21,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
@@ -83,7 +86,8 @@ data class AgentBlackboardConfig(
     val pipelineTimeoutMs: Long = 30_000L,
     val maxTaskHistory: Int = 20,
     val maxArtifacts: Int = 50,
-    val maxArtifactBytes: Int = 64 * 1024
+    val maxArtifactBytes: Int = 64 * 1024,
+    val maxTrackedGoals: Int = 64
 ) {
     init {
         require(maxConcurrentSources >= 1) { "maxConcurrentSources must be >= 1" }
@@ -91,6 +95,7 @@ data class AgentBlackboardConfig(
         require(maxSpawnsPerGoal >= 1) { "maxSpawnsPerGoal must be >= 1" }
         require(sourceTimeoutMs > 0 && pipelineTimeoutMs > 0) { "timeouts must be > 0" }
         require(maxTaskHistory >= 1 && maxArtifacts >= 1 && maxArtifactBytes >= 1) { "caps must be >= 1" }
+        require(maxTrackedGoals >= 1) { "maxTrackedGoals must be >= 1" }
     }
 }
 
@@ -117,10 +122,13 @@ data class BlackboardSource<T>(
  *
  * - Parallel source work is capped by a [Semaphore] ([AgentBlackboardConfig.maxConcurrentSources]).
  * - Every source runs under a [SupervisorJob] scope, so one failing source never cancels its siblings.
- * - Spawns are counted per goalId (never globally reset) and recursion depth is bounded.
+ * - Spawns are counted per goalId (never globally reset while the goal stays tracked) and recursion
+ *   depth is bounded. Idle goal counters are LRU-capped so per-turn UUID goalIds cannot leak memory.
  * - Artifact keys are namespaced as "<agentId>:<key>", so background writers can't clobber another
  *   agent's (or the master agent's) artifacts.
  * - Artifacts are LRU-capped by key count and bounded by size; task history is pruned.
+ * - When [externalScope] is provided, [scope] is parented to that scope's [Job], so cancelling the
+ *   external scope also cancels blackboard work.
  */
 class AgentBlackboard(
     val config: AgentBlackboardConfig = AgentBlackboardConfig(),
@@ -128,7 +136,7 @@ class AgentBlackboard(
     externalScope: CoroutineScope? = null,
     private val clock: () -> Long = { System.currentTimeMillis() }
 ) {
-    private val supervisorJob = SupervisorJob()
+    private val supervisorJob = SupervisorJob(externalScope?.coroutineContext?.get(Job))
 
     /** Scope owned by this blackboard; children are isolated from each other by [SupervisorJob]. */
     val scope: CoroutineScope = CoroutineScope(
@@ -150,7 +158,10 @@ class AgentBlackboard(
     /** Access-ordered map: the eldest entry is the least recently used artifact. Guarded by [mutex]. */
     private val artifacts = LinkedHashMap<String, BlackboardArtifact>(16, 0.75f, true)
     private val tasks = ArrayList<AgentTaskStatus>()
-    private val spawnsByGoal = HashMap<String, Int>()
+    /** Access-ordered spawn counters: eldest idle goal is evicted when [AgentBlackboardConfig.maxTrackedGoals] is exceeded. */
+    private val spawnsByGoal = LinkedHashMap<String, Int>(16, 0.75f, true)
+    /** In-progress [runSource] pins so an active goal is never LRU-evicted. Guarded by [mutex]. */
+    private val activeRunsByGoal = HashMap<String, Int>()
     private val activeTasks = AtomicInteger(0)
     private val inFlight = AtomicInteger(0)
     private val peakInFlight = AtomicInteger(0)
@@ -231,9 +242,13 @@ class AgentBlackboard(
     /**
      * Requests permission to spawn one unit of work for [goalId] at [depth]. Counters are kept per
      * goal and are never globally reset, so a new prompt can't bypass the cap while earlier
-     * background work for the same goal is still running.
+     * background work for the same goal is still running. Idle goals are LRU-evicted once more than
+     * [AgentBlackboardConfig.maxTrackedGoals] are tracked.
      */
-    suspend fun requestSpawn(goalId: String, depth: Int = 0): SpawnResult {
+    suspend fun requestSpawn(goalId: String, depth: Int = 0): SpawnResult =
+        requestSpawn(goalId, depth, pin = false)
+
+    private suspend fun requestSpawn(goalId: String, depth: Int, pin: Boolean): SpawnResult {
         val goal = goalId.trim()
         if (goal.isEmpty()) return SpawnResult.Rejected(goalId, depth, SpawnRejection.INVALID_GOAL)
         if (depth < 0 || depth > config.maxRecursionDepth) {
@@ -245,6 +260,8 @@ class AgentBlackboard(
                 SpawnResult.Rejected(goal, depth, SpawnRejection.GOAL_SPAWN_LIMIT)
             } else {
                 spawnsByGoal[goal] = used + 1
+                if (pin) activeRunsByGoal[goal] = (activeRunsByGoal[goal] ?: 0) + 1
+                evictIdleGoalsLocked()
                 SpawnResult.Granted(goal, depth, config.maxSpawnsPerGoal - used - 1)
             }
         }
@@ -252,13 +269,18 @@ class AgentBlackboard(
 
     suspend fun spawnsUsed(goalId: String): Int = mutex.withLock { spawnsByGoal[goalId.trim()] ?: 0 }
 
+    /** Number of goalIds whose spawn counters are currently retained. */
+    suspend fun trackedGoalCount(): Int = mutex.withLock { spawnsByGoal.size }
+
     /**
      * Forgets a goal's spawn counter. Refused (returns false) while any source work is still in
      * flight, so the cap can't be reset underneath running background jobs.
      */
     suspend fun forgetGoal(goalId: String): Boolean = mutex.withLock {
         if (inFlight.get() > 0) return@withLock false
-        spawnsByGoal.remove(goalId.trim()) != null
+        val goal = goalId.trim()
+        activeRunsByGoal.remove(goal)
+        spawnsByGoal.remove(goal) != null
     }
 
     // -----------------------------------------------------------------------------------------
@@ -277,58 +299,65 @@ class AgentBlackboard(
         depth: Int = 0,
         toArtifact: ((T) -> BlackboardArtifact?)? = null
     ): BlackboardResult<T> {
-        val spawn = requestSpawn(goalId, depth)
+        val spawn = requestSpawn(goalId, depth, pin = true)
         if (spawn is SpawnResult.Rejected) {
             val msg = source.name + " rejected: " + spawn.reason.name
             notify(msg, isError = true)
             return BlackboardResult.Error(msg)
         }
+        val pinnedGoal = spawn.goalId
         val taskId = UUID.randomUUID().toString()
         val outputKey = namespacedKey(agentId, source.key)
-        startTask(taskId, source.name)
-        var result: BlackboardResult<T>
         try {
-            result = semaphore.withPermit {
-                val now = inFlight.incrementAndGet()
-                peakInFlight.updateAndGet { maxOf(it, now) }
-                try {
-                    withTimeout(config.sourceTimeoutMs) { BlackboardResult.Success(source.fetch()) }
-                } catch (e: TimeoutCancellationException) {
-                    BlackboardResult.Timeout(source.name + " timed out after " + config.sourceTimeoutMs + " ms")
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    BlackboardResult.Error(source.name + " failed: " + (e.message ?: e.javaClass.simpleName), e)
-                } finally {
-                    inFlight.decrementAndGet()
+            startTask(taskId, source.name)
+            var result: BlackboardResult<T>
+            try {
+                result = semaphore.withPermit {
+                    val now = inFlight.incrementAndGet()
+                    peakInFlight.updateAndGet { maxOf(it, now) }
+                    try {
+                        withTimeout(config.sourceTimeoutMs) { BlackboardResult.Success(source.fetch()) }
+                    } catch (e: TimeoutCancellationException) {
+                        BlackboardResult.Timeout(source.name + " timed out after " + config.sourceTimeoutMs + " ms")
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        BlackboardResult.Error(source.name + " failed: " + (e.message ?: e.javaClass.simpleName), e)
+                    } finally {
+                        inFlight.decrementAndGet()
+                    }
+                }
+            } catch (e: CancellationException) {
+                withContext(NonCancellable) {
+                    finishTask(taskId, AgentTaskState.FAILED, outputKey, "cancelled")
+                }
+                throw e
+            }
+            if (result is BlackboardResult.Success && toArtifact != null) {
+                val artifact = toArtifact(result.value)
+                if (artifact != null) {
+                    val stored = putArtifact(agentId, source.key, artifact)
+                    if (stored is BlackboardResult.Error) result = BlackboardResult.Error(stored.message)
                 }
             }
-        } catch (e: CancellationException) {
-            finishTask(taskId, AgentTaskState.FAILED, outputKey, "cancelled")
-            throw e
+            when (val r = result) {
+                is BlackboardResult.Success -> {
+                    finishTask(taskId, AgentTaskState.COMPLETED, outputKey, null)
+                    notify(source.name + " completed")
+                }
+                is BlackboardResult.Timeout -> {
+                    finishTask(taskId, AgentTaskState.FAILED, outputKey, r.message)
+                    notify(r.message, isError = true)
+                }
+                is BlackboardResult.Error -> {
+                    finishTask(taskId, AgentTaskState.FAILED, outputKey, r.message)
+                    notify(r.message, isError = true)
+                }
+            }
+            return result
+        } finally {
+            withContext(NonCancellable) { unpinGoal(pinnedGoal) }
         }
-        if (result is BlackboardResult.Success && toArtifact != null) {
-            val artifact = toArtifact(result.value)
-            if (artifact != null) {
-                val stored = putArtifact(agentId, source.key, artifact)
-                if (stored is BlackboardResult.Error) result = BlackboardResult.Error(stored.message)
-            }
-        }
-        when (val r = result) {
-            is BlackboardResult.Success -> {
-                finishTask(taskId, AgentTaskState.COMPLETED, outputKey, null)
-                notify(source.name + " completed")
-            }
-            is BlackboardResult.Timeout -> {
-                finishTask(taskId, AgentTaskState.FAILED, outputKey, r.message)
-                notify(r.message, isError = true)
-            }
-            is BlackboardResult.Error -> {
-                finishTask(taskId, AgentTaskState.FAILED, outputKey, r.message)
-                notify(r.message, isError = true)
-            }
-        }
-        return result
     }
 
     /**
@@ -418,6 +447,27 @@ class AgentBlackboard(
         while (artifacts.size > config.maxArtifacts) {
             val eldest = artifacts.entries.iterator().next().key
             artifacts.remove(eldest)
+        }
+    }
+
+    /** Drops least-recently-used idle goal counters so unique per-turn goalIds cannot grow without bound. */
+    private fun evictIdleGoalsLocked() {
+        if (spawnsByGoal.size <= config.maxTrackedGoals) return
+        val iterator = spawnsByGoal.entries.iterator()
+        while (spawnsByGoal.size > config.maxTrackedGoals && iterator.hasNext()) {
+            val goal = iterator.next().key
+            if ((activeRunsByGoal[goal] ?: 0) == 0) {
+                iterator.remove()
+                activeRunsByGoal.remove(goal)
+            }
+        }
+    }
+
+    private suspend fun unpinGoal(goal: String) {
+        mutex.withLock {
+            val remaining = (activeRunsByGoal[goal] ?: 1) - 1
+            if (remaining <= 0) activeRunsByGoal.remove(goal) else activeRunsByGoal[goal] = remaining
+            evictIdleGoalsLocked()
         }
     }
 

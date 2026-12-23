@@ -5,11 +5,14 @@ import com.vibevault.app.core.model.Track
 import com.vibevault.app.core.model.TrackSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -256,6 +259,66 @@ class AgentBlackboardTest {
         assertTrue(cancelledSeen)
         assertNull(returned)
         assertEquals(0, bb.state.value.activeTaskCount)
+    }
+
+    @Test
+    fun cancelledTaskIsMarkedFailedInsteadOfLeftRunning() = runTest {
+        val bb = AgentBlackboard(dispatcher = StandardTestDispatcher(testScheduler))
+        val started = CompletableDeferred<Unit>()
+        val job = launch {
+            bb.runSource("g", "master", BlackboardSource("long", "long") {
+                started.complete(Unit)
+                delay(10_000)
+                1
+            })
+        }
+        started.await()
+        job.cancelAndJoin()
+        val tasks = bb.state.value.tasks
+        assertEquals(1, tasks.size)
+        assertEquals(AgentTaskState.FAILED, tasks.single().state)
+        assertEquals("cancelled", tasks.single().error)
+        assertTrue(tasks.none { it.state == AgentTaskState.RUNNING })
+        assertEquals(0, bb.state.value.activeTaskCount)
+    }
+
+    @Test
+    fun spawnsByGoalIsLruCappedAgainstUniqueGoalIds() = runTest {
+        val bb = AgentBlackboard(config = AgentBlackboardConfig(maxTrackedGoals = 8))
+        repeat(10) { assertTrue(bb.requestSpawn("keep", 0) is SpawnResult.Granted) }
+        assertEquals(10, bb.spawnsUsed("keep"))
+        for (i in 1..40) {
+            assertTrue(bb.requestSpawn("goal-$i", 0) is SpawnResult.Granted)
+        }
+        assertTrue(bb.trackedGoalCount() <= 8)
+        assertEquals(0, bb.spawnsUsed("keep"))
+        assertEquals(1, bb.spawnsUsed("goal-40"))
+        // A still-tracked goal keeps its cap; eviction is what forgets idle UUID goals.
+        repeat(9) { assertTrue(bb.requestSpawn("goal-40", 0) is SpawnResult.Granted) }
+        assertTrue(bb.requestSpawn("goal-40", 0) is SpawnResult.Rejected)
+        assertTrue(bb.trackedGoalCount() <= 8)
+    }
+
+    @Test
+    fun cancellingExternalScopeCancelsBlackboardScope() = runTest {
+        val parentJob = Job()
+        val external = CoroutineScope(parentJob + StandardTestDispatcher(testScheduler))
+        val bb = AgentBlackboard(
+            dispatcher = StandardTestDispatcher(testScheduler),
+            externalScope = external
+        )
+        assertTrue(bb.scope.isActive)
+        val started = CompletableDeferred<Unit>()
+        val child = bb.scope.launch {
+            started.complete(Unit)
+            delay(10_000)
+        }
+        started.await()
+        parentJob.cancel()
+        runCurrent()
+        assertFalse(bb.scope.isActive)
+        assertTrue(child.isCancelled)
+        bb.close()
     }
 
     @Test
