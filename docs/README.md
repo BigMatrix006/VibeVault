@@ -18,11 +18,29 @@ VibeVault is a Spotify-inspired dark-mode Android music & video vault built with
      YOUTUBE_API_KEY=your_api_key_here
      ```
 
+## Shared Kotlin Multiplatform module
+
+Domain models (`Track`, playback/search contracts), playlist queue rules, and the iPhone session store live in `:shared`. The Android app depends on that module. iOS consumes the static `Shared.framework` (`baseName = "Shared"`).
+
+## iPhone app
+
+The SwiftUI iPhone app lives in `iosApp/` and links `Shared.framework`. Tabs: Home, Search, Library, plus a Now Playing bar wired to shared Kotlin state. Playback uses the official YouTube IFrame embed.
+
+On a Mac with Xcode:
+
+```bash
+./gradlew :shared:linkReleaseFrameworkIosArm64
+xcodebuild -project iosApp/VibeVault.xcodeproj -scheme VibeVault -sdk iphoneos -configuration Release \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
+```
+
+GitHub Actions workflow `.github/workflows/ios-ipa.yml` builds `VibeVault-ios.ipa` on `macos-latest`. The unsigned IPA is sideloadable with AltStore, SideStore, or Sideloadly, which re-sign it with your Apple ID.
+
 ## Build, Test & Verify
 
 ```bash
 # Run all unit tests
-./gradlew :app:testDebugUnitTest
+./gradlew :shared:testDebugUnitTest :app:testDebugUnitTest
 
 # Build debug APK
 ./gradlew :app:assembleDebug

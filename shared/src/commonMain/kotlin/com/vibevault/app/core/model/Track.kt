@@ -1,11 +1,15 @@
 package com.vibevault.app.core.model
 
+import kotlinx.serialization.Serializable
+
+@Serializable
 enum class TrackSource {
     YOUTUBE,
     OFFLINE_AUDIO,
     OFFLINE_VIDEO
 }
 
+@Serializable
 data class Track(
     val id: String,
     val source: TrackSource = TrackSource.YOUTUBE,
@@ -62,5 +66,26 @@ data class Track(
             TrackSource.OFFLINE_AUDIO -> "offline:mp3:$externalId"
             TrackSource.OFFLINE_VIDEO -> "offline:mp4:$externalId"
         }
+
+        fun youtube(
+            externalId: String,
+            title: String,
+            artist: String,
+            durationMs: Long = 0L,
+            artworkUrl: String? = null,
+            album: String? = null,
+            genre: String? = null
+        ): Track = Track(
+            id = canonicalId(TrackSource.YOUTUBE, externalId),
+            source = TrackSource.YOUTUBE,
+            externalId = externalId,
+            title = title,
+            artist = artist,
+            album = album,
+            durationMs = durationMs,
+            artworkUrl = artworkUrl ?: "https://i.ytimg.com/vi/$externalId/hqdefault.jpg",
+            hasVideo = true,
+            genre = genre
+        )
     }
 }

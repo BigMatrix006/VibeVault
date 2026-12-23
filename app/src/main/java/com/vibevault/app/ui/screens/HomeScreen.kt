@@ -275,6 +275,7 @@ fun HomeScreen(
                 }
             }
         } else if (discoveryState.error != null && trendingTracks.isEmpty()) {
+            val discoveryError = discoveryState.error ?: "Couldn't load live discovery feed"
             item {
                 Surface(
                     modifier = Modifier
@@ -294,7 +295,7 @@ fun HomeScreen(
                             color = VibeColors.TextPrimary
                         )
                         Text(
-                            text = discoveryState.error,
+                            text = discoveryError,
                             style = MaterialTheme.typography.bodyMedium,
                             color = VibeColors.TextSecondary
                         )

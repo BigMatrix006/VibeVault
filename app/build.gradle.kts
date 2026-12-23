@@ -100,6 +100,7 @@ dependencies {
     implementation(libs.androidx.webkit)
     implementation(libs.androidx.media3.common)
     implementation(libs.androidx.media3.session)
+    implementation(project(":shared"))
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

@@ -21,3 +21,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "VibeVault"
 include(":app")
+include(":shared")

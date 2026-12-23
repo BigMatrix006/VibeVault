@@ -1911,10 +1911,11 @@ private fun FullScreenVideoOverlay(
                     } else {
                         "${playbackState.playbackSpeed}×"
                     }
+                    val sleepTimerRemainingMs = playbackState.sleepTimerRemainingMs
                     val speedSleepLabel = when {
                         playbackState.sleepTimerEndOfTrack -> "$speedLabel • EOT"
-                        playbackState.sleepTimerRemainingMs != null && playbackState.sleepTimerRemainingMs > 0L -> {
-                            val mins = ((playbackState.sleepTimerRemainingMs + 59_999L) / 60_000L).coerceAtLeast(1L)
+                        sleepTimerRemainingMs != null && sleepTimerRemainingMs > 0L -> {
+                            val mins = ((sleepTimerRemainingMs + 59_999L) / 60_000L).coerceAtLeast(1L)
                             "$speedLabel • ${mins}m"
                         }
                         else -> speedLabel
