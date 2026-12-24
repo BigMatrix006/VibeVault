@@ -1,0 +1,36 @@
+name: VibeVault Visual Parity
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  visual-parity:
+    name: Android/iOS visual parity gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run visual parity checker unit tests
+        run: python3 -W error scripts/test_check_visual_parity.py
+
+      - name: Compare Android Compose and iOS SwiftUI contracts
+        run: python3 -W error scripts/check_visual_parity.py

@@ -47,4 +47,10 @@ GitHub Actions workflow `.github/workflows/ios-ipa.yml` builds `VibeVault-ios.ip
 
 # Run automated Pure-YouTube, Zero-Placeholder & Play Store compliance gate
 ./scripts/verify_apk.sh
+
+# Fail if Android Compose and iOS SwiftUI theme tokens, tabs, titles, or API-key UI rules drift
+python3 -W error scripts/test_check_visual_parity.py
+python3 -W error scripts/check_visual_parity.py
 ```
+
+GitHub Actions workflow `.github/workflows/visual-parity.yml` runs the same gate on every pull request to `main` and blocks merges when colors, tab labels, screen titles, or the no-on-device-API-key UI rule diverge.

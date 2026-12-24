@@ -51,6 +51,14 @@ else fail "proguard-rules.pro missing YouTube player keep rule"; fi
 # 6. docs
 if [[ -f docs/README.md ]]; then pass "docs/ present"; else fail "docs/README.md missing"; fi
 
+# 6b. Android/iOS visual parity
+if python3 -W error scripts/check_visual_parity.py >/dev/null; then
+  pass "Android Compose and iOS SwiftUI visual contracts match"
+else
+  fail "Android/iOS visual parity drift detected"
+  python3 -W error scripts/check_visual_parity.py || true
+fi
+
 # 7. Secrets
 if grep -REq 'AIza[0-9A-Za-z_-]{30,}' app/src app/build.gradle.kts build.gradle.kts docs 2>/dev/null; then fail "Hardcoded Google API key found"
 else pass "Zero hardcoded secrets"; fi
