@@ -36,6 +36,29 @@ xcodebuild -project iosApp/VibeVault.xcodeproj -scheme VibeVault -sdk iphoneos -
 
 GitHub Actions workflow `.github/workflows/ios-ipa.yml` builds `VibeVault-ios.ipa` on `macos-latest`. The unsigned IPA is sideloadable with AltStore, SideStore, or Sideloadly, which re-sign it with your Apple ID.
 
+### AltStore / SideStore source
+
+Add this source URL in AltStore or SideStore to install and update the latest GitHub Release IPA:
+
+```
+https://raw.githubusercontent.com/BigMatrix006/VibeVault/main/docs/altstore-source.json
+```
+
+SideStore deep link:
+
+```
+sidestore://source?url=https://raw.githubusercontent.com/BigMatrix006/VibeVault/main/docs/altstore-source.json
+```
+
+The feed in `docs/altstore-source.json` records the latest `VibeVault-ios.ipa` download URL, app version, byte size, and SHA-256. On every `v*` tag, the iOS IPA workflow publishes the IPA, then refreshes and commits the source JSON on `main`.
+
+Validate the feed locally:
+
+```bash
+python3 scripts/test_altstore_source.py
+python3 scripts/validate_altstore_source.py docs/altstore-source.json --live
+```
+
 ## Build, Test & Verify
 
 ```bash
@@ -47,4 +70,8 @@ GitHub Actions workflow `.github/workflows/ios-ipa.yml` builds `VibeVault-ios.ip
 
 # Run automated Pure-YouTube, Zero-Placeholder & Play Store compliance gate
 ./scripts/verify_apk.sh
+
+# Validate the AltStore / SideStore iPhone source feed
+python3 scripts/test_altstore_source.py
+python3 scripts/validate_altstore_source.py docs/altstore-source.json
 ```
