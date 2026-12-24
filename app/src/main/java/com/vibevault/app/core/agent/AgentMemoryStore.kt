@@ -1,6 +1,7 @@
 package com.vibevault.app.core.agent
 
 import android.content.Context
+import androidx.core.content.edit
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -71,7 +72,7 @@ private class SharedPreferencesAccountPointer(context: Context) : ActiveAccountP
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     override fun get(): String? = prefs.getString(KEY_ACTIVE_ACCOUNT, null)
     override fun set(accountId: String) {
-        prefs.edit().putString(KEY_ACTIVE_ACCOUNT, accountId).apply()
+        prefs.edit { putString(KEY_ACTIVE_ACCOUNT, accountId) }
     }
 
     companion object {

@@ -45,6 +45,13 @@ GitHub Actions workflow `.github/workflows/ios-ipa.yml` builds `VibeVault-ios.ip
 # Build debug APK
 ./gradlew :app:assembleDebug
 
+# Build the R8-minified, signed release APK
+# Uses VIBEVAULT_KEYSTORE_PATH / VIBEVAULT_KEYSTORE_PASSWORD / VIBEVAULT_KEY_ALIAS / VIBEVAULT_KEY_PASSWORD
+# when those values are set; otherwise signs with the debug keystore so the APK is installable.
+./gradlew testDebugUnitTest lintDebug assembleRelease
+
 # Run automated Pure-YouTube, Zero-Placeholder & Play Store compliance gate
 ./scripts/verify_apk.sh
 ```
+
+GitHub Actions workflow `.github/workflows/release.yml` publishes `VibeVault-release.apk` and `VibeVault-ios.ipa` when a `v*` tag is pushed.

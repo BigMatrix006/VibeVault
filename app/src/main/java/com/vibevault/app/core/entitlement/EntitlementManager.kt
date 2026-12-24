@@ -2,6 +2,7 @@ package com.vibevault.app.core.entitlement
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import com.vibevault.app.core.model.Track
 import com.vibevault.app.core.model.TrackSource
 import java.text.Normalizer
@@ -81,13 +82,13 @@ class SharedPreferencesEntitlementStore(context: Context) : EntitlementStore {
     override var adminFlag: Boolean
         get() = prefs.getBoolean(KEY_ADMIN, false)
         set(value) {
-            prefs.edit().putBoolean(KEY_ADMIN, value).apply()
+            prefs.edit { putBoolean(KEY_ADMIN, value) }
         }
 
     override var proBundleActive: Boolean
         get() = prefs.getBoolean(KEY_PRO_BUNDLE, false)
         set(value) {
-            prefs.edit().putBoolean(KEY_PRO_BUNDLE, value).apply()
+            prefs.edit { putBoolean(KEY_PRO_BUNDLE, value) }
         }
 
     override var qaOverride: QaTierOverride
@@ -96,7 +97,7 @@ class SharedPreferencesEntitlementStore(context: Context) : EntitlementStore {
             return QaTierOverride.entries.firstOrNull { it.name == raw } ?: QaTierOverride.NONE
         }
         set(value) {
-            prefs.edit().putString(KEY_QA_OVERRIDE, value.name).apply()
+            prefs.edit { putString(KEY_QA_OVERRIDE, value.name) }
         }
 
     companion object {
