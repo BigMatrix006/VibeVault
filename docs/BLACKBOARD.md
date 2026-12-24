@@ -4,7 +4,7 @@
 
 ## Governing Compliance Rules
 - **100% Pure YouTube & Play Store Compliant** — NO Audius, NO Media3 foreground audio service, NO local MediaStore files, NO InnerTube scraping, NO offline downloads, NO hidden/background YouTube playback.
-- **YouTube (`TrackSource.YOUTUBE`)**: Search & trending music charts via official YouTube Data API v3 (`YouTubeDataApiClient`, reading on-device `vibevault_prefs["youtube_api_key"]` with `BuildConfig` fallback, plus direct pasted YouTube URL resolution); playback strictly through the visible official YouTube IFrame Player (`YouTubePlayerView` via `YouTubePlayerBridge`, min 200x200dp visible surface when playing).
+- **YouTube (`TrackSource.YOUTUBE`)**: Search & trending music charts via official YouTube Data API v3 (`YouTubeDataApiClient`, reading the build-time `BuildConfig.YOUTUBE_API_KEY` only, with no on-device API key UI, plus direct pasted YouTube URL resolution); playback strictly through the visible official YouTube IFrame Player (`YouTubePlayerView` via `YouTubePlayerBridge`, min 200x200dp visible surface when playing).
 
 ## Shared Contracts (`com.vibevault.app.core.model`)
 - `Track.kt`: `TrackSource.YOUTUBE`, `Track` (`id`, `source`, `externalId`, `title`, `artist`, `album`, `durationMs`, `artworkUrl`, `hasVideo`, `dominantColorArgb`, `isLiked`, `playCount`, `lastPlayedAt`, `genre`).

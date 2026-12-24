@@ -36,10 +36,7 @@ class AppContainer(context: Context) {
     val database: VibeVaultDatabase = VibeVaultDatabase.build(appContext)
     val youtubeClient = YouTubeDataApiClient(
         httpClient = httpClient,
-        apiKeyProvider = {
-            prefs.getString("youtube_api_key", null)?.trim().takeUnless { it.isNullOrEmpty() }
-                ?: BuildConfig.YOUTUBE_API_KEY
-        }
+        apiKeyProvider = { BuildConfig.YOUTUBE_API_KEY }
     )
     val repository = OnlineMusicRepository(database.dao(), youtubeClient)
     val offlineMediaRepository = OfflineMediaRepository(appContext, database.dao(), httpClient)

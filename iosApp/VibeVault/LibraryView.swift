@@ -110,11 +110,38 @@ struct LibraryView: View {
 
     private var moodVaults: some View {
         VStack(alignment: .leading, spacing: 10) {
+            vaultedVibesHero
             if session.snapshot.playlists.isEmpty {
-                Text("Collect your favorite YouTube songs and music videos inside curated Mood Vaults.")
-                    .font(VibeType.bodyMedium)
-                    .foregroundStyle(VibeTheme.textSecondary)
-                    .padding(16)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Create your first Mood Vault")
+                        .font(VibeType.titleMedium)
+                        .foregroundStyle(VibeTheme.platinumBright)
+                    Text("Collect your favorite YouTube songs and music videos inside curated Mood Vaults.")
+                        .font(VibeType.bodyMedium)
+                        .foregroundStyle(VibeTheme.textSecondary)
+                    Button { showCreateDialog = true } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "plus")
+                            Text("New Mood Vault")
+                        }
+                        .font(VibeType.labelLarge)
+                        .foregroundStyle(Color.black)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(VibeTheme.emerald)
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(18)
+                .background(VibeTheme.smokedGlass)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(VibeTheme.platinumSlate.opacity(0.3), lineWidth: 0.75)
+                )
+                .padding(.horizontal, 16)
             } else {
                 ForEach(Array(session.snapshot.playlists), id: \.id) { playlist in
                     Button { selectedPlaylist = playlist } label: {
@@ -144,17 +171,50 @@ struct LibraryView: View {
         .padding(.bottom, 240)
     }
 
+    private var vaultedVibesHero: some View {
+        Button { activeTab = .vaulted } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "heart.fill")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(Color.black)
+                    .frame(width: 54, height: 54)
+                    .background(VibeTheme.emerald)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Vaulted Vibes")
+                        .font(VibeType.titleLarge)
+                        .foregroundStyle(VibeTheme.motherOfPearlText)
+                    Text("\(session.snapshot.likedTracks.count) treasured YouTube songs & music videos")
+                        .font(VibeType.bodyMedium)
+                        .foregroundStyle(VibeTheme.textSecondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+            .background(
+                LinearGradient(
+                    colors: [VibeTheme.emerald.opacity(0.34), VibeTheme.smokedGlass, VibeTheme.violet.opacity(0.28)],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .padding(.horizontal, 16)
+        }
+        .buttonStyle(.plain)
+    }
+
     private var vaultedVibes: some View {
         trackList(
             Array(session.snapshot.likedTracks),
-            empty: "Tap the heart on any official video to save it here."
+            empty: "Tap the heart on any song or music video to keep it safe in your Vault."
         )
     }
 
     private var history: some View {
         trackList(
             Array(session.snapshot.discovery.recentlyPlayed),
-            empty: "Played YouTube vibes appear here."
+            empty: "Your recently played YouTube vibes will appear here."
         )
     }
 
@@ -250,7 +310,7 @@ struct LibraryView: View {
 
             ScrollView {
                 if filtered.isEmpty {
-                    Text(tracks.isEmpty ? "This vault is empty. Add tracks from Home or Search." : "No vaulted vibes match \"\(vaultFilterQuery)\".")
+                    Text(tracks.isEmpty ? "This Mood Vault is ready for your vibes. Tap + on any YouTube track to vault it here." : "No vibes in \(playlist.name) match \"\(vaultFilterQuery)\".")
                         .font(VibeType.bodyMedium)
                         .foregroundStyle(VibeTheme.textMuted)
                         .padding(16)

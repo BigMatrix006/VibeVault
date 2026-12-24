@@ -105,7 +105,7 @@ class UiWiringAndQualityGateTest {
     private val screens = listOf(
         Triple("screens/HomeScreen.kt", "HomeScreen", 5),
         Triple("screens/LibraryScreen.kt", "LibraryScreen", 7),
-        Triple("screens/SearchScreen.kt", "SearchScreen", 6),
+        Triple("screens/SearchScreen.kt", "SearchScreen", 5),
         Triple("components/PlayerComponents.kt", "YouTubePlayerOverlay", 11),
         Triple("components/PlayerSheets.kt", "QueueBottomSheet", 2),
         Triple("components/PlayerSheets.kt", "AddToPlaylistSheet", 3)

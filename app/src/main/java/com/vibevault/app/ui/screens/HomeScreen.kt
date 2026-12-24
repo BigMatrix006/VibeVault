@@ -253,12 +253,12 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "Connect YouTube to unlock live discovery",
+                            text = "Live discovery is unavailable right now",
                             style = MaterialTheme.typography.titleMedium,
                             color = VibeColors.TextPrimary
                         )
                         Text(
-                            text = "Enter your YouTube Data API v3 key in Search—or paste any YouTube link right now to start playing inside Your Vault.",
+                            text = "Paste any YouTube link in Search right now to start playing inside Your Vault.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = VibeColors.TextSecondary
                         )
@@ -269,7 +269,7 @@ fun HomeScreen(
                                 contentColor = Color.Black
                             )
                         ) {
-                            Text("Open Search & Setup")
+                            Text("Open Search")
                         }
                     }
                 }

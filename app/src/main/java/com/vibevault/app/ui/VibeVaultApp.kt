@@ -31,7 +31,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -167,16 +166,10 @@ fun VibeVaultApp(container: AppContainer) {
         }
     }
 
-    // On-device YouTube Data API v3 key configuration (SharedPreferences "vibevault_prefs" / "youtube_api_key")
     val appContext = LocalContext.current
-    val prefs = remember(appContext) {
-        appContext.getSharedPreferences("vibevault_prefs", Context.MODE_PRIVATE)
-    }
-    var savedYouTubeKey by remember {
-        mutableStateOf(prefs.getString("youtube_api_key", "")?.trim().orEmpty())
-    }
-    var apiKeyVersion by remember { mutableIntStateOf(0) }
-    val hasYouTubeApiKey = savedYouTubeKey.isNotBlank() || BuildConfig.YOUTUBE_API_KEY.isNotBlank()
+
+    // YouTube Data API v3 key is baked into the build (BuildConfig.YOUTUBE_API_KEY).
+    val hasYouTubeApiKey = BuildConfig.YOUTUBE_API_KEY.isNotBlank()
 
     // Discovery state (YouTube trending + SmartMixGenerator)
     var trendingTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
@@ -184,7 +177,7 @@ fun VibeVaultApp(container: AppContainer) {
     var discoveryError by remember { mutableStateOf<String?>(null) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(refreshTrigger, apiKeyVersion) {
+    LaunchedEffect(refreshTrigger) {
         if (!hasYouTubeApiKey) {
             trendingTracks = emptyList()
             discoveryError = null
@@ -206,7 +199,7 @@ fun VibeVaultApp(container: AppContainer) {
     val deviceRegion = container.deviceRegion
     var localTopHits by remember { mutableStateOf<List<Track>>(emptyList()) }
     var localTopHitsTitle by remember { mutableStateOf(deviceRegion.topHitsTitle) }
-    LaunchedEffect(refreshTrigger, apiKeyVersion) {
+    LaunchedEffect(refreshTrigger) {
         if (!hasYouTubeApiKey) {
             localTopHits = emptyList()
             return@LaunchedEffect
@@ -239,7 +232,7 @@ fun VibeVaultApp(container: AppContainer) {
     var searchState by remember { mutableStateOf(SearchUiState()) }
     var recentQueries by remember { mutableStateOf<List<String>>(emptyList()) }
 
-    LaunchedEffect(searchState.query, searchState.activeFilter, apiKeyVersion) {
+    LaunchedEffect(searchState.query, searchState.activeFilter) {
         val q = searchState.query.trim()
         val filter = searchState.activeFilter
         if (q.isEmpty()) {
@@ -643,15 +636,7 @@ fun VibeVaultApp(container: AppContainer) {
                         likedIds = likedIds,
                         currentTrackId = currentTrack?.id,
                         isPlaying = playbackState.isPlaying,
-                        hasYouTubeApiKey = hasYouTubeApiKey,
-                        currentYouTubeApiKey = savedYouTubeKey,
                         bottomSpacer = bottomPlayerSpacer,
-                        onSaveYouTubeApiKey = { newKey ->
-                            prefs.edit().putString("youtube_api_key", newKey).apply()
-                            savedYouTubeKey = newKey
-                            searchCache.clear()
-                            apiKeyVersion++
-                        },
                         onQueryChange = { q -> searchState = searchState.copy(query = q) },
                         onFilterChange = { f -> searchState = searchState.copy(activeFilter = f) },
                         onPlayTrack = { track, queue ->

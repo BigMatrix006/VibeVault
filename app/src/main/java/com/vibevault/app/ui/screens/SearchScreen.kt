@@ -23,17 +23,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -46,9 +41,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,74 +78,13 @@ fun SearchScreen(
     likedIds: Set<String>,
     currentTrackId: String?,
     isPlaying: Boolean,
-    hasYouTubeApiKey: Boolean,
-    currentYouTubeApiKey: String,
     bottomSpacer: Dp,
-    onSaveYouTubeApiKey: (String) -> Unit,
     onQueryChange: (String) -> Unit,
     onFilterChange: (SearchFilter) -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
     onToggleLike: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit
 ) {
-    var showApiKeyDialog by remember { mutableStateOf(false) }
-    var apiKeyDraft by remember(currentYouTubeApiKey) { mutableStateOf(currentYouTubeApiKey) }
-
-    if (showApiKeyDialog) {
-        AlertDialog(
-            onDismissRequest = { showApiKeyDialog = false },
-            containerColor = VibeColors.SmokedGlass,
-            titleContentColor = VibeColors.PlatinumBright,
-            textContentColor = VibeColors.TextSecondary,
-            title = { Text("Configure YouTube API Key") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Paste your YouTube Data API v3 key to unlock live YouTube song & music video search instantly.",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    OutlinedTextField(
-                        value = apiKeyDraft,
-                        onValueChange = { apiKeyDraft = it },
-                        placeholder = { Text("AIzaSy...") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onSaveYouTubeApiKey(apiKeyDraft.trim())
-                        showApiKeyDialog = false
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = VibeColors.Emerald,
-                        contentColor = Color.Black
-                    )
-                ) {
-                    Text("Save")
-                }
-            },
-            dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (currentYouTubeApiKey.isNotBlank()) {
-                        TextButton(onClick = {
-                            apiKeyDraft = ""
-                            onSaveYouTubeApiKey("")
-                            showApiKeyDialog = false
-                        }) {
-                            Text("Clear", color = VibeColors.YouTubeCrimson)
-                        }
-                    }
-                    TextButton(onClick = { showApiKeyDialog = false }) {
-                        Text("Cancel", color = VibeColors.TextSecondary)
-                    }
-                }
-            }
-        )
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -172,7 +103,6 @@ fun SearchScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -184,25 +114,6 @@ fun SearchScreen(
                     text = "Explore YouTube songs, videos, or paste any link",
                     style = MaterialTheme.typography.bodyMedium,
                     color = VibeColors.TextSecondary
-                )
-            }
-            Surface(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .border(
-                        0.75.dp,
-                        if (hasYouTubeApiKey) VibeColors.Emerald.copy(alpha = 0.5f) else VibeColors.YouTubeCrimson.copy(alpha = 0.6f),
-                        CircleShape
-                    )
-                    .clickable { showApiKeyDialog = true },
-                shape = CircleShape,
-                color = VibeColors.SmokedGlass
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Key,
-                    contentDescription = "Configure YouTube API Key",
-                    tint = if (hasYouTubeApiKey) VibeColors.EmeraldGlow else VibeColors.YouTubeCrimson,
-                    modifier = Modifier.padding(10.dp).size(18.dp)
                 )
             }
         }
@@ -290,39 +201,7 @@ fun SearchScreen(
             }
         }
 
-        // Show setup banner prominently only when YouTube API key isn't connected yet
-        if (!hasYouTubeApiKey) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .border(0.75.dp, VibeColors.YouTubeCrimson.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
-                    .clickable { showApiKeyDialog = true },
-                shape = RoundedCornerShape(14.dp),
-                color = VibeColors.SmokedGlass
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Key,
-                        contentDescription = "Configure YouTube API Key",
-                        tint = VibeColors.YouTubeCrimson,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = "Tap to enter YouTube API Key for live search, or paste any YouTube link",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = VibeColors.PlatinumMid
-                    )
-                }
-            }
-        }
-
-        // Surface real search errors with Retry & API Key recovery actions
+        // Surface real search errors with a Retry action
         searchState.error?.let { err ->
             Surface(
                 modifier = Modifier
