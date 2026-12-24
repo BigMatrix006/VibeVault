@@ -117,7 +117,7 @@ jobs:
 
     steps:
       - name: Download debug APK artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: VibeVault-debug-apk
           path: artifact
