@@ -9,10 +9,24 @@ final class SessionStore: ObservableObject {
     @Published var libraryMessage: String?
     @Published var trackForPlaylist: Track?
     @Published var eqConfig = AudioEnhanceConfig()
+    @Published private(set) var mostPlayed: [Track] = []
+    @Published private(set) var playerSeekGeneration: Int = 0
+    @Published private(set) var playerSeekMs: Int64 = 0
 
     private let defaultsKey = "vibevault.ios.library.json"
     private let eqKey = "vibevault.ios.eq.json"
+    private let playCountsKey = "vibevault.ios.playCounts"
     private let youtube = YouTubeClient()
+    private var playCounts: [String: Int] = [:]
+
+    var regionCode: String {
+        let identifier = Locale.current.region?.identifier.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return identifier.isEmpty ? "US" : identifier
+    }
+
+    var regionLabel: String {
+        Locale.current.localizedString(forRegionCode: regionCode) ?? regionCode
+    }
 
     init(store: VibeVaultStore = VibeVaultStore()) {
         self.store = store
@@ -22,6 +36,8 @@ final class SessionStore: ObservableObject {
             self.snapshot = store.snapshot()
         }
         loadEq()
+        loadPlayCounts()
+        rebuildMostPlayed()
     }
 
     func persistEq() {
@@ -54,6 +70,7 @@ final class SessionStore: ObservableObject {
     func refresh() {
         snapshot = store.snapshot()
         persist()
+        rebuildMostPlayed()
     }
 
     func persist() {
@@ -66,9 +83,21 @@ final class SessionStore: ObservableObject {
     }
 
     func play(_ track: Track, queue: [Track]) {
+        playCounts[track.id, default: 0] += 1
+        persistPlayCounts()
         store.play(track: track, contextQueue: queue)
         refresh()
         Task { await youtube.hydrateDuration(for: track, session: self) }
+    }
+
+    func seekTo(ms: Int64) {
+        let durationMs = snapshot.playback.durationMs
+        let upperBound = durationMs > 0 ? durationMs : max(ms, 0)
+        let clamped = min(max(ms, 0), upperBound)
+        store.setProgress(positionMs: clamped, durationMs: durationMs)
+        playerSeekMs = clamped
+        playerSeekGeneration += 1
+        refresh()
     }
 
     func toggleLike(_ track: Track) {
@@ -80,7 +109,7 @@ final class SessionStore: ObservableObject {
         store.setDiscoveryLoading(loading: true, error: nil)
         refresh()
         do {
-            let trending = try await youtube.trending()
+            let trending = try await youtube.trending(regionCode: regionCode)
             if trending.isEmpty {
                 store.setFeatured(tracks: FeaturedCatalog.shared.tracks)
             } else {
@@ -136,6 +165,55 @@ final class SessionStore: ObservableObject {
         var seen = Set<String>()
         return tracks.filter { seen.insert($0.id).inserted }
     }
+
+    private func loadPlayCounts() {
+        guard let raw = UserDefaults.standard.dictionary(forKey: playCountsKey) else { return }
+        var loaded: [String: Int] = [:]
+        for (trackId, value) in raw {
+            if let count = value as? Int {
+                loaded[trackId] = count
+            } else if let number = value as? NSNumber {
+                loaded[trackId] = number.intValue
+            }
+        }
+        playCounts = loaded
+    }
+
+    private func persistPlayCounts() {
+        UserDefaults.standard.set(playCounts, forKey: playCountsKey)
+    }
+
+    private func rebuildMostPlayed() {
+        var catalog: [String: Track] = [:]
+        func remember(_ tracks: [Track]) {
+            for track in tracks where catalog[track.id] == nil {
+                catalog[track.id] = track
+            }
+        }
+        remember(Array(snapshot.likedTracks))
+        remember(Array(snapshot.discovery.recentlyPlayed))
+        remember(Array(snapshot.discovery.trendingMusic))
+        remember(Array(snapshot.featuredTracks))
+        remember(Array(snapshot.queue.items))
+        remember(Array(snapshot.search.results))
+        if let current = snapshot.playback.currentTrack {
+            catalog[current.id] = current
+        }
+        for playlist in snapshot.playlists {
+            remember(Array(store.playlistTracks(playlistId: playlist.id)))
+        }
+        mostPlayed = playCounts
+            .filter { $0.value > 0 }
+            .compactMap { trackId, _ in catalog[trackId] }
+            .sorted { lhs, rhs in
+                let left = playCounts[lhs.id, default: 0]
+                let right = playCounts[rhs.id, default: 0]
+                if left == right {
+                    return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+                }
+                return left > right
+            }
+    }
 }
 
 enum YouTubeClientError: LocalizedError {
@@ -164,14 +242,15 @@ struct YouTubeClient {
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
-    func trending() async throws -> [Track] {
+    func trending(regionCode: String) async throws -> [Track] {
         guard !apiKey.isEmpty else { return [] }
+        let resolvedRegion = regionCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "US" : regionCode
         var components = URLComponents(string: "https://www.googleapis.com/youtube/v3/videos")!
         components.queryItems = [
             URLQueryItem(name: "part", value: "snippet,contentDetails,status"),
             URLQueryItem(name: "chart", value: "mostPopular"),
             URLQueryItem(name: "videoCategoryId", value: "10"),
-            URLQueryItem(name: "regionCode", value: "US"),
+            URLQueryItem(name: "regionCode", value: resolvedRegion),
             URLQueryItem(name: "maxResults", value: "20"),
             URLQueryItem(name: "key", value: apiKey)
         ]

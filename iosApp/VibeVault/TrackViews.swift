@@ -68,15 +68,26 @@ struct TrackRowView: View {
                             .font(VibeType.titleMedium)
                             .foregroundStyle(isCurrent ? VibeTheme.emeraldGlow : VibeTheme.textPrimary)
                             .lineLimit(1)
-                        Text(track.artist)
-                            .font(VibeType.bodyMedium)
-                            .foregroundStyle(VibeTheme.textSecondary)
-                            .lineLimit(1)
+                        HStack(spacing: 6) {
+                            SourceBadge()
+                            Text(track.durationMs > 0 ? "\(track.artist) • \(formatDuration(track.durationMs))" : track.artist)
+                                .font(VibeType.bodyMedium)
+                                .foregroundStyle(VibeTheme.textSecondary)
+                                .lineLimit(1)
+                        }
                     }
                     Spacer(minLength: 0)
                 }
             }
             .buttonStyle(.plain)
+
+            Button(action: onLike) {
+                Image(systemName: isLiked ? "heart.fill" : "heart")
+                    .foregroundStyle(isLiked ? VibeTheme.emeraldGlow : VibeTheme.textMuted)
+                    .frame(width: 36, height: 36)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isLiked ? "Remove from Vault" : "Save to Vault")
 
             if let onAddToPlaylist {
                 Button(action: onAddToPlaylist) {
@@ -87,14 +98,6 @@ struct TrackRowView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Add to Mood Vault")
             }
-
-            Button(action: onLike) {
-                Image(systemName: isLiked ? "heart.fill" : "heart")
-                    .foregroundStyle(isLiked ? VibeTheme.emeraldGlow : VibeTheme.textMuted)
-                    .frame(width: 36, height: 36)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(isLiked ? "Remove from Vault" : "Save to Vault")
         }
         .padding(.vertical, 4)
     }

@@ -8,6 +8,7 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 header
+                topHitsNearYou
                 if session.snapshot.discovery.isLoading && session.snapshot.discovery.trendingMusic.isEmpty {
                     loading
                 }
@@ -58,7 +59,7 @@ struct HomeView: View {
         let hour = Calendar.current.component(.hour, from: Date())
         switch hour {
         case 5..<12: return "Good morning"
-        case 12..<17: return "Good afternoon"
+        case 12...17: return "Good afternoon"
         default: return "Good evening"
         }
     }
@@ -148,6 +149,49 @@ struct HomeView: View {
         }
     }
 
+    private var topHitsNearYou: some View {
+        let tracks = Array(session.snapshot.discovery.trendingMusic.prefix(12))
+        return Group {
+            if !tracks.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 8) {
+                        Text("Top Hits Near You")
+                            .font(VibeType.titleLarge)
+                            .foregroundStyle(VibeTheme.platinumText)
+                            .lineLimit(1)
+                        Text(session.regionLabel)
+                            .font(VibeType.labelSmall)
+                            .foregroundStyle(VibeTheme.emeraldGlow)
+                            .lineLimit(1)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(VibeTheme.emerald.opacity(0.16))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .stroke(VibeTheme.brushedPlatinumBorder, lineWidth: 0.75)
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 16)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 12) {
+                            ForEach(tracks, id: \.id) { track in
+                                TrackCardView(
+                                    track: track,
+                                    isCurrent: session.snapshot.playback.currentTrack?.id == track.id
+                                ) {
+                                    session.play(track, queue: tracks)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                    }
+                }
+            }
+        }
+    }
+
     private var recent: some View {
         rail("Jump Back In", tracks: Array(session.snapshot.discovery.recentlyPlayed))
     }
@@ -157,11 +201,14 @@ struct HomeView: View {
     }
 
     private var heavyRotation: some View {
-        let tracks = Array(session.snapshot.discovery.trendingMusic.dropFirst(6).prefix(10))
+        let usingMostPlayed = !session.mostPlayed.isEmpty
+        let tracks = usingMostPlayed
+            ? Array(session.mostPlayed.prefix(10))
+            : Array(session.snapshot.discovery.trendingMusic.dropFirst(6).prefix(10))
         return Group {
             if !tracks.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    sectionTitle("Fresh Vibes to Vault")
+                    sectionTitle(usingMostPlayed ? "Vaulted Heavy Rotation" : "Fresh Vibes to Vault")
                     ForEach(tracks, id: \.id) { track in
                         TrackRowView(
                             track: track,
