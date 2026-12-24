@@ -10,6 +10,8 @@ struct MiniPlayerBar: View {
                 YouTubePlayerView(
                     videoId: track.externalId,
                     isPlaying: session.snapshot.playback.isPlaying,
+                    seekGeneration: session.playerSeekGeneration,
+                    seekPositionMs: session.playerSeekMs,
                     onReady: {
                         session.store.setBuffering(buffering: false)
                         session.refresh()
@@ -62,8 +64,13 @@ struct MiniPlayerBar: View {
                             session.refresh()
                         } label: {
                             Image(systemName: session.snapshot.playback.isPlaying ? "pause.fill" : "play.fill")
-                                .foregroundStyle(VibeTheme.textPrimary)
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(Color.black)
+                                .frame(width: 36, height: 36)
+                                .background(VibeTheme.emerald)
+                                .clipShape(Circle())
                         }
+                        .accessibilityLabel(session.snapshot.playback.isPlaying ? "Pause" : "Play")
                         Button {
                             session.store.skipNext()
                             session.refresh()
@@ -96,10 +103,14 @@ struct MiniPlayerBar: View {
 struct NowPlayingSheet: View {
     @ObservedObject var session: SessionStore
     @State private var showEq = false
+    @State private var showUpNext = false
+    @State private var isScrubbing = false
+    @State private var scrubPositionMs: Double = 0
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 16) {
+                nowPlayingHeader
                 playerSurface
                     .frame(maxWidth: .infinity)
                     .aspectRatio(16 / 9, contentMode: .fit)
@@ -107,64 +118,124 @@ struct NowPlayingSheet: View {
                     .padding(.horizontal, 16)
 
                 if let track = session.snapshot.playback.currentTrack {
-                    VStack(spacing: 6) {
-                        SourceBadge()
-                        Text(track.title)
-                            .font(VibeType.headlineMedium)
-                            .foregroundStyle(VibeTheme.platinumText)
-                            .multilineTextAlignment(.center)
-                        Text(track.artist)
-                            .font(VibeType.bodyLarge)
-                            .foregroundStyle(VibeTheme.textSecondary)
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(spacing: 6) {
+                            Text(track.title)
+                                .font(VibeType.headlineMedium)
+                                .foregroundStyle(VibeTheme.platinumText)
+                                .multilineTextAlignment(.center)
+                            Text(track.artist)
+                                .font(VibeType.bodyLarge)
+                                .foregroundStyle(VibeTheme.textSecondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        Button {
+                            session.toggleLike(track)
+                        } label: {
+                            Image(systemName: session.store.isLiked(trackId: track.id) ? "heart.fill" : "heart")
+                                .font(.title3)
+                                .foregroundStyle(VibeTheme.emeraldGlow)
+                                .frame(width: 36, height: 36)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(session.store.isLiked(trackId: track.id) ? "Remove from Vault" : "Save to Vault")
                     }
                     .padding(.horizontal, 20)
 
-                    ProgressView(
-                        value: Double(session.snapshot.playback.positionMs),
-                        total: Double(max(session.snapshot.playback.durationMs, 1))
-                    )
-                    .tint(VibeTheme.emerald)
-                    .padding(.horizontal, 24)
-
-                    HStack {
-                        Text(formatDuration(session.snapshot.playback.positionMs))
-                        Spacer()
-                        Text(formatDuration(session.snapshot.playback.durationMs))
-                    }
-                    .font(VibeType.labelSmall)
-                    .foregroundStyle(VibeTheme.textMuted)
-                    .padding(.horizontal, 24)
-
-                    controls(track)
+                    seekSlider
+                    controls
                     actionPills
-                    queueList
                 }
                 Spacer(minLength: 0)
             }
             .padding(.top, 12)
             .background(VibeTheme.onyxDeep.ignoresSafeArea())
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Minimize") {
-                        session.store.collapsePlayer()
-                        session.refresh()
-                    }
-                    .foregroundStyle(VibeTheme.platinumMid)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Full screen") {
-                        session.store.enterFullScreen()
-                        session.refresh()
-                    }
-                    .foregroundStyle(VibeTheme.emeraldGlow)
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showEq) {
                 AudioEnhanceSheet(config: $session.eqConfig) {
                     session.persistEq()
                     showEq = false
                 }
             }
+            .sheet(isPresented: $showUpNext) {
+                UpNextSheet(session: session)
+            }
+        }
+    }
+
+    private var nowPlayingHeader: some View {
+        HStack {
+            Button {
+                session.store.collapsePlayer()
+                session.refresh()
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(VibeTheme.textPrimary)
+                    .frame(width: 36, height: 36)
+            }
+            .accessibilityLabel("Minimize")
+            Spacer()
+            VStack(spacing: 4) {
+                Text("NOW PLAYING")
+                    .font(VibeType.labelSmall)
+                    .foregroundStyle(VibeTheme.textSecondary)
+                SourceBadge()
+            }
+            Spacer()
+            Button("Full screen") {
+                session.store.enterFullScreen()
+                session.refresh()
+            }
+            .font(VibeType.labelLarge)
+            .foregroundStyle(VibeTheme.emeraldGlow)
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private var displayedPositionMs: Int64 {
+        if isScrubbing {
+            return Int64(scrubPositionMs.rounded())
+        }
+        return session.snapshot.playback.positionMs
+    }
+
+    private var seekSlider: some View {
+        VStack(spacing: 6) {
+            Slider(
+                value: Binding(
+                    get: {
+                        isScrubbing ? scrubPositionMs : Double(session.snapshot.playback.positionMs)
+                    },
+                    set: { newValue in
+                        scrubPositionMs = newValue
+                        isScrubbing = true
+                    }
+                ),
+                in: 0...Double(max(session.snapshot.playback.durationMs, 1)),
+                onEditingChanged: { editing in
+                    if editing {
+                        if !isScrubbing {
+                            scrubPositionMs = Double(session.snapshot.playback.positionMs)
+                        }
+                        isScrubbing = true
+                    } else {
+                        session.seekTo(ms: Int64(scrubPositionMs.rounded()))
+                        isScrubbing = false
+                    }
+                }
+            )
+            .tint(VibeTheme.emerald)
+            .padding(.horizontal, 24)
+
+            HStack {
+                Text(formatDuration(displayedPositionMs))
+                Spacer()
+                Text(formatDuration(session.snapshot.playback.durationMs))
+            }
+            .font(VibeType.labelSmall)
+            .foregroundStyle(VibeTheme.textMuted)
+            .padding(.horizontal, 24)
         }
     }
 
@@ -174,6 +245,8 @@ struct NowPlayingSheet: View {
             YouTubePlayerView(
                 videoId: track.externalId,
                 isPlaying: session.snapshot.playback.isPlaying,
+                seekGeneration: session.playerSeekGeneration,
+                seekPositionMs: session.playerSeekMs,
                 onReady: {
                     session.store.setBuffering(buffering: false)
                     session.refresh()
@@ -192,7 +265,7 @@ struct NowPlayingSheet: View {
         }
     }
 
-    private func controls(_ track: Track) -> some View {
+    private var controls: some View {
         HStack(spacing: 28) {
             Button {
                 session.store.toggleShuffle()
@@ -201,6 +274,7 @@ struct NowPlayingSheet: View {
                 Image(systemName: "shuffle")
                     .foregroundStyle(session.snapshot.playback.shuffleEnabled ? VibeTheme.emeraldGlow : VibeTheme.textSecondary)
             }
+            .accessibilityLabel("Shuffle")
             Button {
                 session.store.skipPrevious()
                 session.refresh()
@@ -209,6 +283,7 @@ struct NowPlayingSheet: View {
                     .font(.title2)
                     .foregroundStyle(VibeTheme.textPrimary)
             }
+            .accessibilityLabel("Previous")
             Button {
                 session.store.togglePlayPause()
                 session.refresh()
@@ -217,6 +292,7 @@ struct NowPlayingSheet: View {
                     .font(.system(size: 54))
                     .foregroundStyle(VibeTheme.emerald)
             }
+            .accessibilityLabel(session.snapshot.playback.isPlaying ? "Pause" : "Play")
             Button {
                 session.store.skipNext()
                 session.refresh()
@@ -225,12 +301,15 @@ struct NowPlayingSheet: View {
                     .font(.title2)
                     .foregroundStyle(VibeTheme.textPrimary)
             }
+            .accessibilityLabel("Next")
             Button {
-                session.toggleLike(track)
+                session.store.cycleRepeat()
+                session.refresh()
             } label: {
-                Image(systemName: session.store.isLiked(trackId: track.id) ? "heart.fill" : "heart")
-                    .foregroundStyle(VibeTheme.emeraldGlow)
+                Image(systemName: session.snapshot.playback.repeatMode == .one ? "repeat.1" : "repeat")
+                    .foregroundStyle(session.snapshot.playback.repeatMode != .off ? VibeTheme.emeraldGlow : VibeTheme.textSecondary)
             }
+            .accessibilityLabel("Repeat")
         }
         .buttonStyle(.plain)
     }
@@ -259,11 +338,8 @@ struct NowPlayingSheet: View {
                     .foregroundStyle(VibeTheme.pearlWarm)
                     .clipShape(Capsule())
             }
-            Button {
-                session.store.cycleRepeat()
-                session.refresh()
-            } label: {
-                Text(repeatLabel)
+            Button { showUpNext = true } label: {
+                Text("Up Next")
                     .font(VibeType.labelLarge)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
@@ -274,34 +350,45 @@ struct NowPlayingSheet: View {
         }
         .buttonStyle(.plain)
     }
+}
 
-    private var queueList: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Up Next")
-                .font(VibeType.titleMedium)
-                .foregroundStyle(VibeTheme.platinumText)
-                .padding(.horizontal, 20)
+private struct UpNextSheet: View {
+    @ObservedObject var session: SessionStore
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
             ScrollView {
-                ForEach(Array(session.snapshot.queue.items), id: \.id) { track in
-                    TrackRowView(
-                        track: track,
-                        isCurrent: session.snapshot.playback.currentTrack?.id == track.id,
-                        isLiked: session.store.isLiked(trackId: track.id),
-                        onPlay: { session.play(track, queue: Array(session.snapshot.queue.items)) },
-                        onLike: { session.toggleLike(track) },
-                        onAddToPlaylist: { session.trackForPlaylist = track }
-                    )
-                    .padding(.horizontal, 20)
+                VStack(alignment: .leading, spacing: 8) {
+                    if session.snapshot.queue.items.isEmpty {
+                        Text("Your Up Next queue is empty. Play a vibe from Home, Search, or Your Vault.")
+                            .font(VibeType.bodyMedium)
+                            .foregroundStyle(VibeTheme.textSecondary)
+                            .padding(20)
+                    } else {
+                        ForEach(Array(session.snapshot.queue.items), id: \.id) { track in
+                            TrackRowView(
+                                track: track,
+                                isCurrent: session.snapshot.playback.currentTrack?.id == track.id,
+                                isLiked: session.store.isLiked(trackId: track.id),
+                                onPlay: { session.play(track, queue: Array(session.snapshot.queue.items)) },
+                                onLike: { session.toggleLike(track) },
+                                onAddToPlaylist: { session.trackForPlaylist = track }
+                            )
+                            .padding(.horizontal, 20)
+                        }
+                    }
+                }
+                .padding(.vertical, 12)
+            }
+            .background(VibeTheme.onyxDeep.ignoresSafeArea())
+            .navigationTitle("Up Next")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                        .foregroundStyle(VibeTheme.platinumMid)
                 }
             }
-        }
-    }
-
-    private var repeatLabel: String {
-        switch session.snapshot.playback.repeatMode {
-        case .one: return "Repeat one"
-        case .all: return "Repeat all"
-        default: return "Repeat off"
         }
     }
 }
@@ -316,6 +403,8 @@ struct FullScreenPlayerView: View {
                 YouTubePlayerView(
                     videoId: track.externalId,
                     isPlaying: session.snapshot.playback.isPlaying,
+                    seekGeneration: session.playerSeekGeneration,
+                    seekPositionMs: session.playerSeekMs,
                     onReady: {
                         session.store.setBuffering(buffering: false)
                         session.refresh()

@@ -1,9 +1,9 @@
 import Shared
 import SwiftUI
 
-private enum VaultTab: String, CaseIterable {
+private enum VaultTab: String, CaseIterable, Hashable {
     case moodVaults = "Mood Vaults"
-    case vaulted = "Vaulted"
+    case vaulted = "Vaulted Vibes"
     case history = "History"
 }
 
@@ -14,6 +14,7 @@ struct LibraryView: View {
     @State private var newPlaylistName = ""
     @State private var selectedPlaylist: PlaylistSummary?
     @State private var vaultFilterQuery = ""
+    @State private var vaultedFilterQuery = ""
 
     var body: some View {
         Group {
@@ -73,6 +74,8 @@ struct LibraryView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
 
+            vaultTabChips
+
             if let message = session.libraryMessage {
                 Text(message)
                     .font(VibeType.bodyMedium)
@@ -106,6 +109,29 @@ struct LibraryView: View {
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
+    }
+
+    private var vaultTabChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(VaultTab.allCases, id: \.self) { tab in
+                    Button { activeTab = tab } label: {
+                        Text(tab.rawValue)
+                            .font(VibeType.labelLarge)
+                            .foregroundStyle(activeTab == tab ? Color.black : VibeTheme.platinumMid)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(activeTab == tab ? VibeTheme.emerald : VibeTheme.smokedGlass)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tab.rawValue)
+                    .accessibilityAddTraits(activeTab == tab ? AccessibilityTraits.isSelected : AccessibilityTraits())
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+        }
     }
 
     private var moodVaults: some View {
@@ -144,26 +170,38 @@ struct LibraryView: View {
                 .padding(.horizontal, 16)
             } else {
                 ForEach(Array(session.snapshot.playlists), id: \.id) { playlist in
-                    Button { selectedPlaylist = playlist } label: {
-                        HStack {
-                            ArtworkView(urlString: playlist.coverUrl)
-                                .frame(width: 52, height: 52)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(playlist.name)
-                                    .font(VibeType.titleMedium)
-                                    .foregroundStyle(VibeTheme.textPrimary)
-                                Text("\(playlist.trackCount) vaulted vibes")
-                                    .font(VibeType.bodyMedium)
-                                    .foregroundStyle(VibeTheme.textSecondary)
+                    HStack(spacing: 8) {
+                        Button { selectedPlaylist = playlist } label: {
+                            HStack {
+                                ArtworkView(urlString: playlist.coverUrl)
+                                    .frame(width: 52, height: 52)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(playlist.name)
+                                        .font(VibeType.titleMedium)
+                                        .foregroundStyle(VibeTheme.textPrimary)
+                                    Text("\(playlist.trackCount) \(playlist.trackCount == 1 ? "vibe" : "vibes")")
+                                        .font(VibeType.bodyMedium)
+                                        .foregroundStyle(VibeTheme.textSecondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .foregroundStyle(VibeTheme.textMuted)
                             }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .foregroundStyle(VibeTheme.textMuted)
                         }
-                        .padding(12)
-                        .vibeCard()
+                        .buttonStyle(.plain)
+                        Button {
+                            session.store.deletePlaylist(id: playlist.id)
+                            session.refresh()
+                        } label: {
+                            Image(systemName: "trash")
+                                .foregroundStyle(VibeTheme.textMuted)
+                                .frame(width: 36, height: 36)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Delete Mood Vault")
                     }
-                    .buttonStyle(.plain)
+                    .padding(12)
+                    .vibeCard()
                     .padding(.horizontal, 16)
                 }
             }
@@ -205,10 +243,91 @@ struct LibraryView: View {
     }
 
     private var vaultedVibes: some View {
-        trackList(
-            Array(session.snapshot.likedTracks),
-            empty: "Tap the heart on any song or music video to keep it safe in your Vault."
-        )
+        let liked = Array(session.snapshot.likedTracks)
+        let query = vaultedFilterQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let filtered = query.isEmpty
+            ? liked
+            : liked.filter {
+                $0.title.localizedCaseInsensitiveContains(query) ||
+                $0.artist.localizedCaseInsensitiveContains(query)
+            }
+        return VStack(alignment: .leading, spacing: 8) {
+            if !liked.isEmpty {
+                HStack(spacing: 10) {
+                    Button {
+                        let queue = filtered.isEmpty ? liked : filtered
+                        if let first = queue.first {
+                            session.play(first, queue: queue)
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "play.fill")
+                            Text("Play Vault")
+                        }
+                        .font(VibeType.labelLarge)
+                        .foregroundStyle(Color.black)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(VibeTheme.emerald)
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    Button {
+                        let shuffled = liked.shuffled()
+                        if let first = shuffled.first {
+                            session.play(first, queue: shuffled)
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "shuffle")
+                            Text("Shuffle")
+                        }
+                        .font(VibeType.labelLarge)
+                        .foregroundStyle(VibeTheme.platinumBright)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(VibeTheme.smokedGlass)
+                        .overlay(
+                            Capsule().stroke(VibeTheme.platinumSlate.opacity(0.45), lineWidth: 0.75)
+                        )
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
+
+                if liked.count >= 4 {
+                    TextField("Filter Vaulted Vibes...", text: $vaultedFilterQuery)
+                        .padding(12)
+                        .background(VibeTheme.smokedGlass)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .padding(.horizontal, 16)
+                }
+            }
+
+            if filtered.isEmpty {
+                Text(liked.isEmpty
+                     ? "Tap the heart on any song or music video to keep it safe in your Vault."
+                     : "No Vaulted Vibes match \"\(vaultedFilterQuery)\".")
+                    .font(VibeType.bodyMedium)
+                    .foregroundStyle(VibeTheme.textMuted)
+                    .padding(16)
+            } else {
+                ForEach(filtered, id: \.id) { track in
+                    TrackRowView(
+                        track: track,
+                        isCurrent: session.snapshot.playback.currentTrack?.id == track.id,
+                        isLiked: session.store.isLiked(trackId: track.id),
+                        onPlay: { session.play(track, queue: filtered) },
+                        onLike: { session.toggleLike(track) },
+                        onAddToPlaylist: { session.trackForPlaylist = track }
+                    )
+                    .padding(.horizontal, 16)
+                }
+            }
+        }
+        .padding(.bottom, 240)
     }
 
     private var history: some View {

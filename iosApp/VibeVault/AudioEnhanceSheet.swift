@@ -68,18 +68,7 @@ struct AudioEnhanceSheet: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(AudioEnhancePreset.allCases) { preset in
-                                Button {
-                                    config.apply(preset: preset)
-                                } label: {
-                                    Text(preset.rawValue)
-                                        .font(VibeType.labelLarge)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 8)
-                                        .background(config.preset == preset ? VibeTheme.pearlWarm : VibeTheme.smokedGlass)
-                                        .foregroundStyle(config.preset == preset ? VibeTheme.onyxDeep : VibeTheme.platinumMid)
-                                        .clipShape(Capsule())
-                                }
-                                .buttonStyle(.plain)
+                                presetPill(preset)
                             }
                         }
                     }
@@ -132,6 +121,44 @@ struct AudioEnhanceSheet: View {
         .vibeCard()
     }
 
+    private func presetPill(_ preset: AudioEnhancePreset) -> some View {
+        let selected = config.preset == preset
+        return Button {
+            config.apply(preset: preset)
+        } label: {
+            Group {
+                if selected {
+                    Text(preset.rawValue)
+                        .font(VibeType.labelLarge)
+                        .foregroundStyle(VibeTheme.motherOfPearlText)
+                } else {
+                    Text(preset.rawValue)
+                        .font(VibeType.labelLarge)
+                        .foregroundStyle(VibeTheme.platinumMid)
+                }
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 40)
+            .background(selected ? VibeTheme.onyxMid : VibeTheme.smokedGlass.opacity(0.6))
+            .overlay {
+                if selected {
+                    Capsule().fill(VibeTheme.pearlWarm.opacity(0.18))
+                }
+            }
+            .overlay {
+                if selected {
+                    Capsule().stroke(VibeTheme.pearlWarm.opacity(0.9), lineWidth: 1.2)
+                } else {
+                    Capsule().stroke(VibeTheme.brushedPlatinumBorder, lineWidth: 0.8)
+                }
+            }
+            .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(preset.rawValue)
+        .accessibilityAddTraits(selected ? AccessibilityTraits.isSelected : AccessibilityTraits())
+    }
+
     private var equalizer: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -139,14 +166,31 @@ struct AudioEnhanceSheet: View {
                     .font(VibeType.labelLarge)
                     .foregroundStyle(VibeTheme.platinumMid)
                 Spacer()
-                Button("Reset") {
+                Button {
                     let enabled = config.enabled
                     config = AudioEnhanceConfig()
                     config.apply(preset: .flat)
                     config.enabled = enabled
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.counterclockwise")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(VibeTheme.pearlWarm)
+                        Text("Reset")
+                            .font(VibeType.labelLarge)
+                            .foregroundStyle(VibeTheme.platinumBright)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 40)
+                    .background(VibeTheme.smokedGlass.opacity(0.65))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .stroke(VibeTheme.brushedPlatinumBorder, lineWidth: 0.8)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
-                .font(VibeType.labelLarge)
-                .foregroundStyle(VibeTheme.emeraldGlow)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Reset equalizer")
             }
             ForEach(0..<5, id: \.self) { index in
                 toneSlider(
@@ -203,10 +247,10 @@ struct AudioEnhanceSheet: View {
                 Spacer()
                 Text(valueText)
                     .font(VibeType.labelSmall)
-                    .foregroundStyle(VibeTheme.pearlWarm)
+                    .foregroundStyle(VibeTheme.motherOfPearlText)
             }
             Slider(value: value, in: range)
-                .tint(VibeTheme.emerald)
+                .tint(VibeTheme.platinumMid)
                 .disabled(!config.enabled)
         }
     }

@@ -4,6 +4,8 @@ import WebKit
 struct YouTubePlayerView: UIViewRepresentable {
     let videoId: String
     let isPlaying: Bool
+    var seekGeneration: Int = 0
+    var seekPositionMs: Int64 = 0
     var onReady: () -> Void
     var onEnded: () -> Void
     var onError: (String) -> Void
@@ -24,6 +26,7 @@ struct YouTubePlayerView: UIViewRepresentable {
         webView.navigationDelegate = context.coordinator
         context.coordinator.webView = webView
         context.coordinator.load(videoId: videoId, playing: isPlaying)
+        context.coordinator.seekGeneration = seekGeneration
         return webView
     }
 
@@ -35,6 +38,10 @@ struct YouTubePlayerView: UIViewRepresentable {
             context.coordinator.load(videoId: videoId, playing: isPlaying)
         } else if context.coordinator.isPlaying != isPlaying {
             context.coordinator.setPlaying(isPlaying)
+        }
+        if context.coordinator.seekGeneration != seekGeneration {
+            context.coordinator.seekGeneration = seekGeneration
+            context.coordinator.seekTo(positionMs: seekPositionMs)
         }
     }
 
@@ -51,6 +58,9 @@ struct YouTubePlayerView: UIViewRepresentable {
         weak var webView: WKWebView?
         var videoId: String = ""
         var isPlaying: Bool = false
+        var seekGeneration: Int = 0
+        var pendingSeekMs: Int64?
+        var isReady: Bool = false
 
         init(onReady: @escaping () -> Void, onEnded: @escaping () -> Void, onError: @escaping (String) -> Void) {
             self.onReady = onReady
@@ -65,6 +75,8 @@ struct YouTubePlayerView: UIViewRepresentable {
             }
             self.videoId = videoId
             self.isPlaying = playing
+            self.isReady = false
+            self.pendingSeekMs = nil
             let html = """
             <!DOCTYPE html>
             <html>
@@ -121,11 +133,33 @@ struct YouTubePlayerView: UIViewRepresentable {
             webView?.evaluateJavaScript(js, completionHandler: nil)
         }
 
+        func seekTo(positionMs: Int64) {
+            pendingSeekMs = max(positionMs, 0)
+            guard isReady else { return }
+            applyPendingSeek()
+        }
+
+        private func applyPendingSeek() {
+            guard let positionMs = pendingSeekMs else { return }
+            pendingSeekMs = nil
+            let seconds = Double(positionMs) / 1000.0
+            let js = """
+            (function() {
+              var frame = document.getElementById('player');
+              if (!frame || !frame.contentWindow) { return; }
+              frame.contentWindow.postMessage(JSON.stringify({event:'command', func:'seekTo', args:[\(seconds), true]}), 'https://www.youtube.com');
+            })();
+            """
+            webView?.evaluateJavaScript(js, completionHandler: nil)
+        }
+
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let body = message.body as? String else { return }
             DispatchQueue.main.async {
                 switch body {
                 case "ready":
+                    self.isReady = true
+                    self.applyPendingSeek()
                     self.onReady()
                 case "ended":
                     self.onEnded()
