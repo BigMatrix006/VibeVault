@@ -91,6 +91,7 @@ PY
 }
 
 run_step "project-integrity" bash scripts/verify_project_integrity.sh
+run_step "altstore-source" python3 -W error scripts/test_altstore_source.py
 run_step "gradle-tests-build" gradle_tests_and_build
 run_step "zero-warnings" check_warnings
 run_step "apk-compliance" bash scripts/verify_apk.sh

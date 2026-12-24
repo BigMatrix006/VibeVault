@@ -1,0 +1,69 @@
+{
+  "name": "VibeVault",
+  "identifier": "com.vibevault.altstore",
+  "sourceURL": "https://raw.githubusercontent.com/BigMatrix006/VibeVault/main/docs/altstore-source.json",
+  "subtitle": "Official VibeVault iPhone beta builds",
+  "description": "This source distributes unsigned VibeVault iPhone IPAs published on GitHub Releases. AltStore and SideStore re-sign each build with your Apple ID.",
+  "iconURL": "https://raw.githubusercontent.com/BigMatrix006/VibeVault/main/iosApp/VibeVault/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+  "website": "https://github.com/BigMatrix006/VibeVault",
+  "tintColor": "#A855F7",
+  "nsfw": false,
+  "featuredApps": [
+    "com.vibevault.ios"
+  ],
+  "apps": [
+    {
+      "name": "VibeVault",
+      "bundleIdentifier": "com.vibevault.ios",
+      "developerName": "VibeVault",
+      "subtitle": "Music and video vault for iPhone",
+      "localizedDescription": "VibeVault is a Spotify-inspired music and video vault for iPhone. Search and play through official YouTube APIs, keep a personal Vault, and sideload beta IPAs from GitHub Releases with AltStore or SideStore.",
+      "iconURL": "https://raw.githubusercontent.com/BigMatrix006/VibeVault/main/iosApp/VibeVault/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "tintColor": "#A855F7",
+      "category": "entertainment",
+      "version": "0.2.1",
+      "versionDate": "2026-12-24T11:32:38Z",
+      "versionDescription": "First public distribution build of VibeVault across Android and iOS.\n\n- Android and iOS match in look and behavior\n- YouTube API key is handled behind the scenes with no on-device key-entry UI\n- Distribution is direct via GitHub Releases:\n  - Android: install VibeVault-debug.apk directly\n  - iOS: sideload VibeVault-ios.ipa via AltStore, SideStore, or Sideloadly",
+      "downloadURL": "https://github.com/BigMatrix006/VibeVault/releases/download/v1.0.0/VibeVault-ios.ipa",
+      "size": 1404819,
+      "sha256": "2a6a11a2d76d15841c22bf97a5c9119e1e7eb8c1a3fffff14f6de928a00a5882",
+      "beta": true,
+      "permissions": [
+        {
+          "type": "network",
+          "usageDescription": "VibeVault uses the network to load the official YouTube catalog and player."
+        }
+      ],
+      "versions": [
+        {
+          "version": "0.2.1",
+          "buildVersion": "3",
+          "marketingVersion": "1.0.0",
+          "date": "2026-12-24T11:32:38Z",
+          "localizedDescription": "First public distribution build of VibeVault across Android and iOS.\n\n- Android and iOS match in look and behavior\n- YouTube API key is handled behind the scenes with no on-device key-entry UI\n- Distribution is direct via GitHub Releases:\n  - Android: install VibeVault-debug.apk directly\n  - iOS: sideload VibeVault-ios.ipa via AltStore, SideStore, or Sideloadly",
+          "downloadURL": "https://github.com/BigMatrix006/VibeVault/releases/download/v1.0.0/VibeVault-ios.ipa",
+          "size": 1404819,
+          "sha256": "2a6a11a2d76d15841c22bf97a5c9119e1e7eb8c1a3fffff14f6de928a00a5882",
+          "minOSVersion": "17.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      }
+    }
+  ],
+  "news": [
+    {
+      "title": "VibeVault v1.0.0 for iPhone",
+      "identifier": "vibevault-v1.0.0",
+      "caption": "Install VibeVault-ios.ipa from the v1.0.0 GitHub Release with AltStore or SideStore.",
+      "date": "2026-12-24",
+      "tintColor": "#A855F7",
+      "imageURL": "https://raw.githubusercontent.com/BigMatrix006/VibeVault/main/iosApp/VibeVault/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "url": "https://github.com/BigMatrix006/VibeVault/releases/tag/v1.0.0",
+      "appID": "com.vibevault.ios",
+      "notify": true
+    }
+  ]
+}
