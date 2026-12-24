@@ -1,0 +1,157 @@
+name: VibeVault iOS IPA
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ipa:
+    name: Build VibeVault-ios.ipa
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode with an installed iOS simulator runtime
+        run: |
+          # macos-latest ships iOS 26.2, 26.4, and 26.5 simulator runtimes.
+          # Xcode 26.0 needs the iOS 26.0 runtime to compile Assets.xcassets,
+          # and that runtime is no longer installed or available for download.
+          # Use the oldest installed Xcode whose matching simulator runtime is present.
+          selected=""
+          for candidate in \
+            /Applications/Xcode_26.2.app \
+            /Applications/Xcode_26.3.app \
+            /Applications/Xcode_26.4.1.app \
+            /Applications/Xcode_26.5.app \
+            /Applications/Xcode_26.6.app
+          do
+            if [ -d "$candidate" ]; then
+              selected="$candidate"
+              break
+            fi
+          done
+          if [ -z "$selected" ]; then
+            echo "::error::No Xcode with an installed iOS simulator runtime was found"
+            ls /Applications | grep -E '^Xcode' || true
+            exit 1
+          fi
+          sudo xcode-select -s "$selected/Contents/Developer"
+          xcodebuild -version
+          xcode-select -p
+          xcrun simctl list runtimes
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Resolve Android SDK
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then
+            echo "::error::Android SDK not found on macos-latest"
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "sdk.dir=$SDK" >> local.properties
+
+      - name: Inject optional YouTube API key
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: |
+          if [ -n "${YOUTUBE_API_KEY:-}" ]; then
+            umask 077
+            /usr/libexec/PlistBuddy -c "Set :YOUTUBE_API_KEY ${YOUTUBE_API_KEY}" iosApp/VibeVault/Info.plist
+            echo "YOUTUBE_API_KEY secret detected; written to Info.plist for this build only"
+          else
+            echo "No YOUTUBE_API_KEY secret configured; Home uses the official featured catalog and oEmbed"
+          fi
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Link Shared release framework for iphoneos
+        run: ./gradlew :shared:linkReleaseFrameworkIosArm64 --warning-mode=fail --no-daemon --stacktrace
+
+      - name: Build unsigned Release iPhone app
+        run: |
+          xcodebuild \
+            -project iosApp/VibeVault.xcodeproj \
+            -scheme VibeVault \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath iosApp/build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            SWIFT_TREAT_WARNINGS_AS_ERRORS=YES \
+            GCC_TREAT_WARNINGS_AS_ERRORS=YES \
+            FRAMEWORK_SEARCH_PATHS="$PWD/shared/build/bin/iosArm64/releaseFramework" \
+            ONLY_ACTIVE_ARCH=NO \
+            build
+
+      - name: Package VibeVault-ios.ipa
+        run: |
+          APP_PATH="iosApp/build/Build/Products/Release-iphoneos/VibeVault.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "::error::VibeVault.app not found at $APP_PATH"
+            find iosApp/build -name 'VibeVault.app' -print
+            exit 1
+          fi
+          rm -rf Payload VibeVault-ios.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/VibeVault.app
+          ditto -c -k --keepParent Payload VibeVault-ios.ipa
+          unzip -l VibeVault-ios.ipa
+          unzip -l VibeVault-ios.ipa | grep -q 'Payload/VibeVault.app/'
+          BINARY="Payload/VibeVault.app/VibeVault"
+          file "$BINARY"
+          file "$BINARY" | grep -q 'Mach-O'
+          file "$BINARY" | grep -q 'arm64'
+          lipo -info "$BINARY" || true
+          test -d Payload/VibeVault.app/Frameworks || true
+          ls -lh VibeVault-ios.ipa
+
+      - name: Upload VibeVault-ios.ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: VibeVault-ios.ipa
+          path: VibeVault-ios.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Attach IPA to GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build-ipa
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download IPA artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: VibeVault-ios.ipa
+
+      - name: Publish GitHub Release asset
+        uses: softprops/action-gh-release@v2
+        with:
+          files: VibeVault-ios.ipa
+          fail_on_unmatched_files: true
+          generate_release_notes: true

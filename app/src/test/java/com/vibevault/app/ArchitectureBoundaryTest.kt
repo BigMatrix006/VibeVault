@@ -14,16 +14,30 @@ class ArchitectureBoundaryTest {
         File("app/src/main/java/com/vibevault/app")
     ).first { it.isDirectory }
 
+    private val sharedCommon: File = listOf(
+        File("../shared/src/commonMain/kotlin/com/vibevault/app"),
+        File("shared/src/commonMain/kotlin/com/vibevault/app")
+    ).first { it.isDirectory }
+
     @Test
     fun similarVibesAndVaultStats_liveInCoreDiscovery() {
         val similar = File(mainJava, "core/discovery/SimilarVibesEngine.kt")
-        val stats = File(mainJava, "core/discovery/VaultStatsCalculator.kt")
+        val stats = File(sharedCommon, "core/discovery/VaultStatsCalculator.kt")
         assertTrue(similar.isFile)
-        assertTrue(stats.isFile)
+        assertTrue(
+            "VaultStatsCalculator.kt must live in shared/src/commonMain/kotlin/com/vibevault/app/core/discovery/VaultStatsCalculator.kt",
+            stats.isFile
+        )
         assertTrue(similar.readText().contains("package com.vibevault.app.core.discovery"))
         assertTrue(stats.readText().contains("package com.vibevault.app.core.discovery"))
         assertFalse(File(mainJava, "feature/discovery/SimilarVibesEngine.kt").exists())
         assertFalse(File(mainJava, "feature/discovery/VaultStatsCalculator.kt").exists())
+        assertFalse(File(mainJava, "core/discovery/VaultStatsCalculator.kt").exists())
+        assertTrue(
+            stats.path.replace('\\', '/').endsWith(
+                "shared/src/commonMain/kotlin/com/vibevault/app/core/discovery/VaultStatsCalculator.kt"
+            )
+        )
     }
 
     @Test

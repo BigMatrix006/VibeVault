@@ -5,7 +5,12 @@
 .DS_Store
 /build
 /app/build
+/shared/build
 /captures
+xcuserdata/
+*.xcuserstate
+iosApp/build/
+DerivedData/
 .externalNativeBuild
 .cxx
 *.jks

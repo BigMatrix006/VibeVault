@@ -9,6 +9,7 @@ import org.junit.Test
 import java.io.File
 
 /** Media3 session service wiring, manifest registration, and player-adapter contracts. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class VibePlaybackServiceTest {
 
     private val root: File = listOf(File("."), File("..")).first {

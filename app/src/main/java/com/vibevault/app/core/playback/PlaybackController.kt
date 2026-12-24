@@ -356,13 +356,14 @@ class PlaybackController(
         autoRetryJob?.cancel()
         autoRetryJob = null
         val state = _playbackState.value
-        if (state.currentTrack == null) {
+        val currentTrack = state.currentTrack
+        if (currentTrack == null) {
             if (_queueState.value.currentTrack != null) {
                 startTrackAtCurrentIndex()
             }
             return
         }
-        if (state.currentTrack.isOffline) {
+        if (currentTrack.isOffline) {
             when {
                 state.errorMessage != null -> retryCurrentTrack()
                 state.isPlaying -> offlineBridge.pause()
@@ -376,8 +377,8 @@ class PlaybackController(
             state.isPlaying -> youtubeBridge.pause()
             state.isBuffering || !youtubeBridge.isReady -> {
                 currentLoadStartedAtMs = clock()
-                youtubeBridge.loadVideo(state.currentTrack.externalId)
-                scheduleBufferingWatchdog(state.currentTrack.id)
+                youtubeBridge.loadVideo(currentTrack.externalId)
+                scheduleBufferingWatchdog(currentTrack.id)
             }
             else -> youtubeBridge.play()
         }

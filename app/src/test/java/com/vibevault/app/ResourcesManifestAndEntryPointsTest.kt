@@ -36,8 +36,8 @@ class ResourcesManifestAndEntryPointsTest {
         "values/themes.xml",
         "drawable/ic_launcher_background.xml",
         "drawable/ic_launcher_foreground.xml",
-        "mipmap-anydpi-v26/ic_launcher.xml",
-        "mipmap-anydpi-v26/ic_launcher_round.xml"
+        "mipmap-anydpi/ic_launcher.xml",
+        "mipmap-anydpi/ic_launcher_round.xml"
     )
 
     private fun resourceExists(ref: String): Boolean {
@@ -91,7 +91,7 @@ class ResourcesManifestAndEntryPointsTest {
     @Test
     fun launcherIcons_areAdaptiveAndReferenceExistingDrawables() {
         for (name in listOf("ic_launcher.xml", "ic_launcher_round.xml")) {
-            val doc = parse(File(res, "mipmap-anydpi-v26/" + name))
+            val doc = parse(File(res, "mipmap-anydpi/" + name))
             assertEquals("adaptive-icon", doc.documentElement.tagName)
             val bg = elements(doc, "background").single().android("drawable")
             val fg = elements(doc, "foreground").single().android("drawable")
@@ -205,7 +205,8 @@ class ResourcesManifestAndEntryPointsTest {
         assertTrue(src.contains("container = AppContainer(this)"))
         assertTrue(src.contains("private set"))
         assertTrue(src.contains("getSharedPreferences(\"vibevault_prefs\""))
-        assertTrue("On-device key should take precedence over BuildConfig", src.indexOf("youtube_api_key") < src.indexOf("BuildConfig.YOUTUBE_API_KEY"))
+        assertTrue("YouTube API key comes from the baked-in BuildConfig value", src.contains("apiKeyProvider = { BuildConfig.YOUTUBE_API_KEY }"))
+        assertFalse("On-device API key override should be gone", src.contains("youtube_api_key"))
         assertTrue(src.contains("OnlineMusicRepository(database.dao(), youtubeClient)"))
         assertTrue(src.contains("PlaybackController(repository)"))
         assertFalse(src.contains("TODO"))
