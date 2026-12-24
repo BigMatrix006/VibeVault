@@ -55,8 +55,8 @@ internal fun OfflineVideoSurface(
     videoEnhancement: VideoEnhancementConfig,
     isExpanded: Boolean,
     fillScale: Float,
-    ambientLux: Float? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    ambientLux: Float? = null
 ) {
     val context = LocalContext.current
     val offlineTextureView = remember(context) {

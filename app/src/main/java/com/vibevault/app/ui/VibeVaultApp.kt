@@ -41,6 +41,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import com.vibevault.app.core.network.rememberIsOnline
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.net.toUri
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -892,7 +893,7 @@ fun VibeVaultApp(container: AppContainer) {
                         showVideoQualitySheet = false
                         val intent = Intent(
                             Intent.ACTION_VIEW,
-                            Uri.parse("https://www.youtube.com/watch?v=${ytTrack.externalId}")
+                            "https://www.youtube.com/watch?v=${ytTrack.externalId}".toUri()
                         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         runCatching { appContext.startActivity(intent) }
                     }

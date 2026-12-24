@@ -2,6 +2,7 @@ package com.vibevault.app.core.audio
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import android.media.audiofx.BassBoost
 import android.media.audiofx.DynamicsProcessing
 import android.os.Build
@@ -465,13 +466,13 @@ class AudioEnhanceStore(context: Context) {
 
     fun save(config: AudioEnhanceConfig) {
         val c = AudioEnhanceMath.clamp(config)
-        prefs.edit().apply {
+        prefs.edit {
             putBoolean(KEY_ENABLED, c.enabled)
             putString(KEY_PRESET, c.preset.name)
             c.bandLevelsDb.forEachIndexed { i, v -> putFloat(KEY_BAND_PREFIX + i, v) }
             putFloat(KEY_BASS, c.bassBoostStrength)
             putFloat(KEY_LOUDNESS, c.loudnessGainDb)
-        }.apply()
+        }
     }
 
     companion object {
