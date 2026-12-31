@@ -61,6 +61,11 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
 
+      - name: Check Android/iOS visual parity
+        run: |
+          python3 -W error scripts/test_check_visual_parity.py
+          python3 -W error scripts/check_visual_parity.py
+
       - name: Run unit tests, lint, and assemble debug APK
         run: |
           set +e
