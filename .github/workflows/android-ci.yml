@@ -61,6 +61,13 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
 
+      - name: Validate AltStore / SideStore source feed
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 -W error scripts/test_altstore_source.py
+          python3 -W error scripts/validate_altstore_source.py docs/altstore-source.json --live
+
       - name: Run unit tests, lint, and assemble debug APK
         run: |
           set +e
