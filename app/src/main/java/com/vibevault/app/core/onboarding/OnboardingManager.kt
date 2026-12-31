@@ -2,6 +2,7 @@ package com.vibevault.app.core.onboarding
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import com.vibevault.app.core.agent.AgentLongTermMemory
 import com.vibevault.app.core.agent.AgentMemoryStore
 import kotlinx.serialization.Serializable
@@ -73,11 +74,11 @@ class SharedPreferencesOnboardingStore(context: Context) : OnboardingStore {
             preferredMoods = profile.preferredMoods,
             isAdmiraEdition = profile.isAdmiraEdition
         )
-        prefs.edit().putString(KEY_PROFILE, json.encodeToString(StoredOnboardingProfile.serializer(), stored)).apply()
+        prefs.edit { putString(KEY_PROFILE, json.encodeToString(StoredOnboardingProfile.serializer(), stored)) }
     }
 
     override fun clear() {
-        prefs.edit().remove(KEY_PROFILE).apply()
+        prefs.edit { remove(KEY_PROFILE) }
     }
 
     companion object {

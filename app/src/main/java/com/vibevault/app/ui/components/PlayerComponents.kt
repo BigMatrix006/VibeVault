@@ -20,11 +20,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.vibevault.app.core.playback.PlayerDisplayMode
-import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -154,6 +155,7 @@ fun YouTubePlayerOverlay(
     dynamicColor: Color,
     isLiked: Boolean,
     youtubeBridge: YouTubePlayerBridge,
+    modifier: Modifier = Modifier,
     offlineBridge: OfflinePlayerBridge? = null,
     onExpand: () -> Unit,
     onCollapse: () -> Unit,
@@ -173,8 +175,7 @@ fun YouTubePlayerOverlay(
     onOpenVideoQuality: () -> Unit = {},
     downloadAction: PlayerDownloadAction? = null,
     onDownloadAction: (() -> Unit)? = null,
-    landscapeRequestTick: Int = 0,
-    modifier: Modifier = Modifier
+    landscapeRequestTick: Int = 0
 ) {
     val track = playbackState.currentTrack ?: return
     val context = LocalContext.current
@@ -415,7 +416,9 @@ fun YouTubePlayerOverlay(
         // The ONE stable player container. Always composed, never re-parented.
         Box(
             modifier = Modifier
-                .offset(x = containerX, y = containerY)
+                .offset {
+                    IntOffset(containerX.roundToPx(), containerY.roundToPx())
+                }
                 .size(width = containerWidth, height = containerHeight)
                 .clip(RoundedCornerShape(containerCorner))
                 .clipToBounds()
@@ -928,7 +931,7 @@ private fun FullScreenNowPlaying(
                         onOpenInYouTube = {
                             val ytIntent = Intent(
                                 Intent.ACTION_VIEW,
-                                Uri.parse("https://www.youtube.com/watch?v=${track.externalId}")
+                                "https://www.youtube.com/watch?v=${track.externalId}".toUri()
                             )
                             runCatching { context.startActivity(ytIntent) }
                         }
@@ -1477,7 +1480,7 @@ private fun FullScreenVideoOverlay(
     val openInYouTube: () -> Unit = {
         val ytIntent = Intent(
             Intent.ACTION_VIEW,
-            Uri.parse("https://www.youtube.com/watch?v=" + track.externalId)
+            ("https://www.youtube.com/watch?v=" + track.externalId).toUri()
         )
         runCatching { context.startActivity(ytIntent) }
     }

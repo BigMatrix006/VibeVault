@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -208,13 +209,14 @@ internal fun rememberAmbientLightState(enabled: Boolean): AmbientLightState {
 @Composable
 internal fun WideColorGamutEffect(enabled: Boolean) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
     val activity = remember(context) { context.findHostActivity() }
-    DisposableEffect(activity, enabled) {
+    DisposableEffect(activity, enabled, configuration) {
         val window = activity?.window
         val applied = if (
             window != null &&
             enabled &&
-            context.resources.configuration.isScreenWideColorGamut
+            configuration.isScreenWideColorGamut
         ) {
             window.colorMode = ActivityInfo.COLOR_MODE_WIDE_COLOR_GAMUT
             true

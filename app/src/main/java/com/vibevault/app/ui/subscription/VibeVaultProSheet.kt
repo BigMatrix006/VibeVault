@@ -3,7 +3,7 @@ package com.vibevault.app.ui.subscription
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
@@ -72,7 +72,7 @@ const val YOUTUBE_PREMIUM_URL: String = "https://www.youtube.com/premium"
 /** Opens the official YouTube Premium page in the browser / YouTube app. Returns false if nothing can handle it. */
 fun openYouTubePremium(context: Context): Boolean = try {
     context.startActivity(
-        Intent(Intent.ACTION_VIEW, Uri.parse(YOUTUBE_PREMIUM_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        Intent(Intent.ACTION_VIEW, YOUTUBE_PREMIUM_URL.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     )
     true
 } catch (_: ActivityNotFoundException) {

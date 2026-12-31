@@ -1,6 +1,7 @@
 package com.vibevault.app.core.playback
 
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import com.vibevault.app.core.model.VideoEnhancementConfig
 import com.vibevault.app.core.model.VideoEnhancementPreset
 
@@ -57,22 +58,22 @@ object VideoEnhancementPrefs {
 
     fun save(prefs: SharedPreferences, config: VideoEnhancementConfig) {
         val c = VideoEnhancer.clamp(config)
-        prefs.edit()
-            .putString(KEY_PRESET, c.preset.name)
-            .putFloat(KEY_CONTRAST, c.contrast)
-            .putFloat(KEY_SATURATION, c.saturation)
-            .putFloat(KEY_BRIGHTNESS, c.brightness)
-            .putFloat(KEY_WARMTH, c.warmth)
-            .putBoolean(KEY_HDR_BOOST, c.hdrBoost)
-            .putFloat(KEY_SHARPNESS, c.sharpness)
-            .putFloat(KEY_FILMIC, c.filmicStrength)
-            .putFloat(KEY_SHADOW_LIFT, c.shadowLift)
-            .putFloat(KEY_HIGHLIGHT_ROLLOFF, c.highlightRolloff)
-            .putFloat(KEY_VIBRANCE, c.vibrance)
-            .putFloat(KEY_SKIN_PROTECT, c.skinProtect)
-            .putFloat(KEY_BLACK_FLOOR, c.oledBlackFloor)
-            .putFloat(KEY_DITHER, c.debandDither)
-            .putBoolean(KEY_AMBIENT_ADAPTIVE, c.ambientAdaptive)
-            .apply()
+        prefs.edit {
+            putString(KEY_PRESET, c.preset.name)
+            putFloat(KEY_CONTRAST, c.contrast)
+            putFloat(KEY_SATURATION, c.saturation)
+            putFloat(KEY_BRIGHTNESS, c.brightness)
+            putFloat(KEY_WARMTH, c.warmth)
+            putBoolean(KEY_HDR_BOOST, c.hdrBoost)
+            putFloat(KEY_SHARPNESS, c.sharpness)
+            putFloat(KEY_FILMIC, c.filmicStrength)
+            putFloat(KEY_SHADOW_LIFT, c.shadowLift)
+            putFloat(KEY_HIGHLIGHT_ROLLOFF, c.highlightRolloff)
+            putFloat(KEY_VIBRANCE, c.vibrance)
+            putFloat(KEY_SKIN_PROTECT, c.skinProtect)
+            putFloat(KEY_BLACK_FLOOR, c.oledBlackFloor)
+            putFloat(KEY_DITHER, c.debandDither)
+            putBoolean(KEY_AMBIENT_ADAPTIVE, c.ambientAdaptive)
+        }
     }
 }

@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.io.File
 import java.util.Properties
 
 plugins {
@@ -16,6 +17,34 @@ val localProps = Properties().apply {
 val youtubeApiKey: String = localProps.getProperty("YOUTUBE_API_KEY")
     ?: System.getenv("YOUTUBE_API_KEY")
     ?: ""
+
+fun firstNonBlank(vararg values: String?): String? =
+    values.firstOrNull { !it.isNullOrBlank() }?.trim()
+
+val releaseKeystorePath = firstNonBlank(
+    System.getenv("VIBEVAULT_KEYSTORE_PATH"),
+    localProps.getProperty("VIBEVAULT_KEYSTORE_PATH")
+)
+val releaseKeystorePassword = firstNonBlank(
+    System.getenv("VIBEVAULT_KEYSTORE_PASSWORD"),
+    localProps.getProperty("VIBEVAULT_KEYSTORE_PASSWORD")
+)
+val releaseKeyAlias = firstNonBlank(
+    System.getenv("VIBEVAULT_KEY_ALIAS"),
+    localProps.getProperty("VIBEVAULT_KEY_ALIAS")
+)
+val releaseKeyPassword = firstNonBlank(
+    System.getenv("VIBEVAULT_KEY_PASSWORD"),
+    localProps.getProperty("VIBEVAULT_KEY_PASSWORD")
+)
+val releaseKeystoreFile = releaseKeystorePath?.let { path ->
+    sequenceOf(File(path), rootProject.file(path), file(path)).firstOrNull { it.isFile }
+}
+val useReleaseKeystore =
+    releaseKeystoreFile != null &&
+        !releaseKeystorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
 
 android {
     namespace = "com.vibevault.app"
@@ -35,13 +64,30 @@ android {
         buildConfigField("String", "YOUTUBE_API_KEY", "\"$youtubeApiKey\"")
     }
 
+    signingConfigs {
+        if (useReleaseKeystore) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            signingConfig = if (useReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 

@@ -89,8 +89,8 @@ fun TrackArtwork(
     url: String?,
     source: TrackSource,
     size: Dp,
-    cornerRadius: Dp = 10.dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 10.dp
 ) {
     val fallbackBrush = Brush.linearGradient(listOf(Color(0xFF3A1320), Color(0xFF191924)))
 
@@ -121,10 +121,10 @@ fun TrackArtwork(
 @Composable
 fun AnimatedEqualizerBars(
     isPlaying: Boolean,
+    modifier: Modifier = Modifier,
     color: Color = VibeColors.Emerald,
     barCount: Int = 3,
-    maxHeight: Dp = 16.dp,
-    modifier: Modifier = Modifier
+    maxHeight: Dp = 16.dp
 ) {
     val transition = rememberInfiniteTransition(label = "eqBars")
     val fractions = List(barCount) { index ->
@@ -169,11 +169,11 @@ fun TrackRowItem(
     track: Track,
     isCurrent: Boolean,
     isPlaying: Boolean,
-    isLiked: Boolean = track.isLiked,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    isLiked: Boolean = track.isLiked,
     onLikeClick: (() -> Unit)? = null,
-    onAddToPlaylistClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    onAddToPlaylistClick: (() -> Unit)? = null
 ) {
     val containerColor = if (isCurrent) {
         VibeColors.Emerald.copy(alpha = 0.14f)
